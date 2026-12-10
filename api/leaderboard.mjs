@@ -63,7 +63,7 @@ export default {
           const { keyHash, ...entry } = JSON.parse(flat[i]);
           entries.push(entry);
         }
-        return Response.json({ githubClientId: process.env.GITHUB_CLIENT_ID || null, entries });
+        return Response.json({ entries });
       }
       if (request.method !== 'POST' && request.method !== 'DELETE') return fail(405, 'Method not allowed.');
 

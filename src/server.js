@@ -46,14 +46,10 @@ function createServer() {
   }));
 
   app.get('/api/leaderboard', route(async () => leaderboard.board(await getData())));
-  app.post('/api/leaderboard/nickname', route(async req => {
-    await leaderboard.joinWithNickname(await getData(), String(req.body.nickname || ''));
-    return { ok: true };
-  }));
-  app.post('/api/leaderboard/github/start', route(() => leaderboard.startGithub()));
-  app.post('/api/leaderboard/github/poll', route(async () => leaderboard.pollGithub(await getData())));
-  app.post('/api/leaderboard/github/token', route(async req => {
-    await leaderboard.joinWithGithubToken(await getData(), String(req.body.token || ''));
+  // The website hands the dashboard the identity the user signed in with; joining uses it.
+  app.post('/api/leaderboard/join', route(async req => {
+    const text = value => (typeof value === 'string' && value ? value : undefined);
+    await leaderboard.join(await getData(), { githubToken: text(req.body.githubToken), nickname: text(req.body.nickname) });
     return { ok: true };
   }));
   app.post('/api/leaderboard/leave', route(async () => {

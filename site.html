@@ -45,6 +45,15 @@
   .btn-light { background: var(--white); color: var(--text); border: 1px solid var(--border); }
   .btn-light:hover { background: #F8FAFC; }
   .btn:disabled { opacity: 0.6; cursor: default; }
+  .divider { display: flex; align-items: center; gap: 12px; color: var(--text-tertiary); font-size: 13px; margin: 16px 0; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .nick { display: flex; gap: 8px; }
+  .nick input {
+    flex: 1; min-width: 0; padding: 11px 14px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.15);
+    font: 15px var(--font);
+  }
+  .nick input:focus-visible { outline: 2px solid var(--indigo); outline-offset: 1px; }
+  .nick .btn { width: auto; }
   .user { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px; font-weight: 600; }
   .user img { width: 32px; height: 32px; border-radius: 50%; }
   .step { text-align: left; color: var(--text-secondary); font-size: 14px; margin-bottom: 10px; }
@@ -80,7 +89,12 @@
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
       Sign in with GitHub
     </button>
-    <p class="note">Sign-in only reads your public GitHub profile. Your Claude Code logs stay on your computer.</p>
+    <div class="divider">or</div>
+    <form class="nick" id="nickForm">
+      <input id="nickname" placeholder="Pick a nickname" maxlength="24" autocomplete="nickname" aria-label="Nickname" required>
+      <button class="btn btn-light" type="submit">Continue</button>
+    </form>
+    <p class="note">Signing in puts you on the leaderboard with your name and your last 30 days of tokens and estimated cost. Your Claude Code logs and prompts stay on your computer. You can leave anytime from your dashboard. GitHub sign-in only reads your public profile.</p>
   </section>
 
   <section id="codeStep" hidden>
@@ -134,9 +148,8 @@ async function signIn() {
       await sleep(interval * 1000);
       const r = await authApi({ deviceCode: start.deviceCode });
       if (r.token) {
-        sessionStorage.setItem('ghToken', r.token);
         $('codeStep').hidden = true;
-        return showSignedIn(r.token, true);
+        return showSignedIn(saveIdentity({ githubToken: r.token }), true);
       }
       if (r.interval) interval = r.interval;
     }
@@ -148,27 +161,47 @@ async function signIn() {
   }
 }
 
+// Nickname sign-in: the name is claimed when the dashboard joins, with a key kept on that computer.
+$('nickForm').onsubmit = event => {
+  event.preventDefault();
+  const nickname = $('nickname').value.trim();
+  if (!/^[A-Za-z0-9_-]{2,24}$/.test(nickname)) return showError('Nickname must be 2 to 24 letters, numbers, - or _.');
+  showError('');
+  showSignedIn(saveIdentity({ nickname }), true);
+};
+
+// The identity lives in this tab only: { githubToken } or { nickname }.
+function saveIdentity(identity) {
+  sessionStorage.setItem('identity', JSON.stringify(identity));
+  return identity;
+}
+
 $('signInBtn').onclick = signIn;
 $('cmd').textContent = COMMAND;
 $('copyBtn').onclick = () => navigator.clipboard.writeText(COMMAND).then(() => { $('copyBtn').textContent = 'Copied'; });
-$('signOut').onclick = () => { sessionStorage.removeItem('ghToken'); location.reload(); };
+$('signOut').onclick = () => { sessionStorage.removeItem('identity'); location.reload(); };
 
-const savedToken = sessionStorage.getItem('ghToken');
-if (savedToken) showSignedIn(savedToken, false);
+const savedIdentity = JSON.parse(sessionStorage.getItem('identity') || 'null');
+if (savedIdentity) showSignedIn(savedIdentity, false);
 
-async function showSignedIn(token, justSignedIn) {
-  const res = await fetch('https://api.github.com/user', { headers: { authorization: 'Bearer ' + token } }).catch(() => null);
-  if (!res || !res.ok) {
-    sessionStorage.removeItem('ghToken'); // expired or revoked: show sign-in again
-    return;
+async function showSignedIn(identity, justSignedIn) {
+  if (identity.githubToken) {
+    const res = await fetch('https://api.github.com/user', { headers: { authorization: 'Bearer ' + identity.githubToken } }).catch(() => null);
+    if (!res || !res.ok) {
+      sessionStorage.removeItem('identity'); // expired or revoked: show sign-in again
+      return;
+    }
+    const user = await res.json();
+    $('avatar').src = user.avatar_url;
+    $('login').textContent = '@' + user.login;
+  } else {
+    $('avatar').hidden = true;
+    $('login').textContent = identity.nickname;
   }
-  const user = await res.json();
-  $('avatar').src = user.avatar_url;
-  $('login').textContent = '@' + user.login;
   $('signedOut').hidden = true;
   $('signedIn').hidden = false;
-  // The dashboard reads the fragment to offer "Join as @you" on its leaderboard. Fragments are not sent to servers.
-  const dashboardUrl = LOCAL_URL + '/#' + new URLSearchParams({ gh: token, login: user.login });
+  // The dashboard joins the leaderboard with this identity. URL fragments are never sent to servers.
+  const dashboardUrl = LOCAL_URL + '/#' + new URLSearchParams(identity.githubToken ? { gh: identity.githubToken } : { nickname: identity.nickname });
   $('openBtn').href = dashboardUrl;
   waitForDashboard(dashboardUrl, justSignedIn);
 }

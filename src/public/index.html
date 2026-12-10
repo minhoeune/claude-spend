@@ -624,11 +624,6 @@
   .lb-panel { padding: 20px; margin-bottom: 20px; }
   .lb-panel p { color: var(--text-secondary); font-size: 14px; line-height: 1.6; margin: 0 0 12px; }
   .lb-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .lb-input {
-    padding: 7px 14px; border: 1px solid var(--border-strong); border-radius: 20px;
-    font-family: var(--font); font-size: 13px;
-  }
-  .lb-code { font-family: var(--mono); font-size: 22px; font-weight: 700; letter-spacing: 3px; }
   .lb-error { color: var(--rose); font-size: 13px; margin-top: 10px; }
   .sessions-table tbody tr.lb-static { cursor: default; }
   .sessions-table tbody tr.lb-me td { background: rgba(99,102,241,0.06); }
@@ -1030,6 +1025,7 @@ async function fetchData() {
     }
     DATA = json;
     render();
+    joinFromWebsiteSignIn();
   } catch (err) {
     showError('Failed to load data: ' + err.message);
   }
@@ -1788,14 +1784,27 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
 let LB = null;
 let lbMetric = 'tokens';
 
-// The website hands over its GitHub sign-in as #gh=<token>&login=<name>. Keep it for this tab and clean the URL.
-(function readWebsiteSignIn() {
+// The website opens the dashboard with the identity the user signed in with: #gh=<token> or #nickname=<name>.
+// Signing in there is how people join, so the dashboard joins once its data has loaded. The URL is cleaned right away.
+const websiteSignIn = (function readWebsiteSignIn() {
   const fragment = new URLSearchParams(location.hash.slice(1));
-  if (!fragment.has('gh')) return;
-  sessionStorage.setItem('ghToken', fragment.get('gh'));
-  sessionStorage.setItem('ghLogin', fragment.get('login') || '');
+  if (!fragment.has('gh') && !fragment.has('nickname')) return null;
   history.replaceState(null, '', location.pathname);
+  return { githubToken: fragment.get('gh') || undefined, nickname: fragment.get('nickname') || undefined };
 })();
+
+async function joinFromWebsiteSignIn() {
+  if (!websiteSignIn) return;
+  const signIn = { ...websiteSignIn };
+  Object.keys(websiteSignIn).forEach(k => delete websiteSignIn[k]); // only once, even after Refresh
+  if (!signIn.githubToken && !signIn.nickname) return;
+  try {
+    await leaderboardApi('/join', signIn);
+  } catch (err) {
+    DATA.warnings = [...(DATA.warnings || []), { message: 'You were not added to the leaderboard: ' + err.message }];
+    renderWarnings();
+  }
+}
 
 function showTab(name) {
   const isBoard = name === 'leaderboard';
@@ -1844,19 +1853,14 @@ function renderLeaderboard(errorMessage) {
 
   if (LB.me) {
     join.innerHTML = '<p>You are on the leaderboard as <strong>' + escapeHtml(LB.me.name) + '</strong>. '
-      + 'Your totals are sent again each time you open this tab.</p>'
+      + 'Your totals are sent again each time you open this tab. To switch names, sign in again on the website.</p>'
       + '<div class="lb-row"><button class="refresh-btn" onclick="leaveLeaderboard()">Leave the leaderboard</button></div>'
       + (LB.submitError ? '<div class="lb-error">Your totals were not updated: ' + escapeHtml(LB.submitError) + '</div>' : '');
   } else {
-    join.innerHTML = '<p>Joining shares a name and two numbers: your tokens and estimated API cost for the last 30 days. '
-      + 'Prompts, projects and file names stay on your machine. You can leave at any time, which deletes your entry.</p>'
-      + '<div class="lb-row">'
-      + (sessionStorage.getItem('ghToken')
-        ? '<button class="refresh-btn" onclick="joinWithWebsiteSignIn()">Join as @' + escapeHtml(sessionStorage.getItem('ghLogin')) + '</button><span style="color:var(--text-tertiary);font-size:13px">or</span>'
-        : LB.githubAvailable ? '<button class="refresh-btn" onclick="joinWithGithub()">Join with GitHub</button><span style="color:var(--text-tertiary);font-size:13px">or</span>' : '')
-      + '<input id="lbNickname" class="lb-input" placeholder="Nickname" maxlength="24" aria-label="Nickname">'
-      + '<button class="refresh-btn" onclick="joinWithNickname()">Join with a nickname</button>'
-      + '</div>';
+    join.innerHTML = '<p>You are not on the leaderboard. To join, sign in with GitHub or a nickname on the claude-spend website. '
+      + 'Joining shares your name and two numbers: your tokens and estimated API cost for the last 30 days. '
+      + 'Prompts, projects and file names stay on your machine.</p>'
+      + '<div class="lb-row"><a class="refresh-btn" href="' + LB.siteUrl + '">Sign in to join</a></div>';
   }
   if (errorMessage) join.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
 
@@ -1884,53 +1888,6 @@ function renderLeaderboard(errorMessage) {
       + '<td class="token-num" style="color:var(--text-tertiary)">' + new Date(e.updatedAt).toLocaleDateString() + '</td>'
       + '</tr>';
   }).join('');
-}
-
-async function joinWithNickname() {
-  const nickname = document.getElementById('lbNickname').value.trim();
-  try {
-    await leaderboardApi('/nickname', { nickname });
-    await loadLeaderboard();
-  } catch (err) {
-    renderLeaderboard(err.message);
-  }
-}
-
-async function joinWithWebsiteSignIn() {
-  try {
-    await leaderboardApi('/github/token', { token: sessionStorage.getItem('ghToken') });
-    await loadLeaderboard();
-  } catch (err) {
-    sessionStorage.removeItem('ghToken'); // fall back to the other ways to join
-    renderLeaderboard(err.message);
-  }
-}
-
-async function joinWithGithub() {
-  const verifyUrl = 'https://github.com/login/device';
-  let start;
-  try {
-    start = await leaderboardApi('/github/start', {});
-  } catch (err) {
-    renderLeaderboard(err.message);
-    return;
-  }
-  document.getElementById('lbJoin').innerHTML = '<p>Open <a href="' + verifyUrl + '" target="_blank" rel="noopener">' + verifyUrl + '</a> and enter this code:</p>'
-    + '<div class="lb-code">' + escapeHtml(start.userCode) + '</div>'
-    + '<p style="margin:12px 0 0">Waiting for GitHub...</p>';
-  window.open(verifyUrl, '_blank', 'noopener');
-  let interval = start.interval || 5;
-  for (;;) {
-    await new Promise(resolve => setTimeout(resolve, interval * 1000));
-    try {
-      const r = await leaderboardApi('/github/poll', {});
-      if (r.done) return loadLeaderboard();
-      if (r.interval) interval = r.interval;
-    } catch (err) {
-      renderLeaderboard(err.message);
-      return;
-    }
-  }
 }
 
 async function leaveLeaderboard() {

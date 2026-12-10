@@ -49,9 +49,11 @@ claude-spend reads `~/.claude/` by default. If you set `CLAUDE_CONFIG_DIR` for C
 
 ## Leaderboard
 
-The Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default. Joining is opt-in. It sends a name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you open the tab. Leaving deletes your entry.
+The Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default.
 
-Join with GitHub (the server confirms your login, so nobody else can use your name) or with a nickname (a key saved in `~/.claude-spend/` keeps the name yours).
+To join, sign in at https://constellation-claude-spend.vercel.app with GitHub or a nickname. The site then opens your dashboard, which adds you to the leaderboard. Joining sends a name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you open the Leaderboard tab. Leaving deletes your entry.
+
+GitHub sign-in is verified, so nobody else can use your GitHub name. A nickname is held by a key saved in `~/.claude-spend/` on the computer where you first used it.
 
 ### Hosting your own leaderboard
 
