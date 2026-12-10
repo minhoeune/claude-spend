@@ -637,6 +637,7 @@
   .hero-section {
     text-align: center; margin-bottom: 36px; padding: 0 20px;
   }
+  .period-row { display: flex; gap: 8px; justify-content: center; margin: -16px 0 28px; }
   .hero-title {
     font-size: 38px; font-weight: 800; letter-spacing: -1.5px;
     background: var(--gradient-main); -webkit-background-clip: text;
@@ -691,6 +692,7 @@
   .btn-cancel:hover { border-color: var(--border-strong); }
 
   /* Folder picker (artifact only) */
+  .picker-screen { position: relative; z-index: 1; padding-top: 32px; }
   .picker { max-width: 560px; margin: 0 auto; padding: 24px; text-align: center; position: relative; z-index: 1; }
   .picker p { color: var(--text-secondary); font-size: 15px; line-height: 1.6; }
   .picker kbd, .picker code { font-family: var(--mono); font-size: 13px; background: var(--white); border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 5px; }
@@ -707,8 +709,9 @@
   <div class="loading-text">Reading your Claude Code sessions...</div>
 </div>
 
-<!-- Artifact only: the page cannot read ~/.claude by itself, so the person picks the folder. -->
-<div id="picker" class="loading" style="display:none">
+<!-- Artifact only: the page cannot read ~/.claude by itself, so the person picks the folder.
+     The leaderboard shows below it until then, so it can be seen without choosing a folder. -->
+<div id="picker" class="picker-screen" style="display:none">
   <div class="picker">
     <h2 class="hero-title">See where your Claude Code tokens go</h2>
     <p>Choose your Claude Code folder, <code>.claude</code>, in your home folder:</p>
@@ -721,6 +724,7 @@
     <p class="picker-note">Your files are read in this browser tab and are never uploaded. Your browser may still ask whether to "upload" them, which is how it asks to give a page access to a folder.</p>
     <p id="pickerStatus" class="loading-text" role="status"></p>
   </div>
+  <div id="pickerBoard" class="container"></div>
 </div>
 
 <div id="app" class="container" style="display:none">
@@ -764,6 +768,11 @@
   <div class="hero-section animate delay-1">
     <h2 class="hero-title">Your Claude Code usage, visualized.</h2>
     <p class="hero-subtitle">See where your tokens actually go.</p>
+  </div>
+
+  <div class="period-row" role="group" aria-label="Period">
+    <button class="refresh-btn tab-btn" id="period-all" aria-pressed="true" onclick="setPeriod('all')">All time</button>
+    <button class="refresh-btn tab-btn" id="period-30" aria-pressed="false" onclick="setPeriod('30')">Last 30 days</button>
   </div>
 
   <!-- How Tokens Work -->
@@ -935,7 +944,7 @@
         <li>If you join from two computers, your entry shows the totals from whichever one sent them last. They are not added together.</li>
         <li>Chats on claude.ai or in the Claude apps, Claude Code sessions that ran in the cloud (such as Claude Code on the web), and direct API use are not counted.</li>
         <li>Only the last 30 days. Claude Code deletes transcripts after 30 days by default, so anything deleted or cleaned up sooner is missing.</li>
-        <li>Your totals are updated only when you open the dashboard and this tab. Entries not updated in the last 30 days are hidden.</li>
+        <li>Your totals are updated only when you choose your folder on this page. Entries not updated in the last 30 days are hidden.</li>
         <li>Cost is an estimate at Anthropic's API prices. Subscription plans bill differently, so it is not what anyone paid.</li>
         <li>Totals are worked out on each person's computer and sent by them, so treat them as self-reported.</li>
       </ul>
@@ -987,7 +996,9 @@
 const ARTIFACT = !/^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 // An artifact capability (db, user, downloads), or null where claude.ai does not provide it.
 const capability = name => (window.claude ? claude.use(name) : Promise.resolve(null));
-let DATA = null;
+let FULL = null; // the whole report, as loaded
+let DATA = null; // the report on screen: FULL, or its last 30 days
+let period = 'all';
 let currentSort = { key: 'total', dir: 'desc' };
 let searchQuery = '';
 
@@ -1070,8 +1081,7 @@ async function fetchData() {
       showError('No session data found. Make sure you have used Claude Code at least once.');
       return;
     }
-    DATA = json;
-    render();
+    showReport(json);
   } catch (err) {
     showError('Failed to load data: ' + err.message);
   }
@@ -1110,7 +1120,11 @@ function renderWarnings() {
 function showPicker(message) {
   document.getElementById('loading').style.display = 'none';
   document.getElementById('app').style.display = 'none';
-  document.getElementById('picker').style.display = 'flex';
+  document.getElementById('picker').style.display = 'block';
+  const board = document.getElementById('leaderboardTab');
+  document.getElementById('pickerBoard').append(board);
+  board.style.display = '';
+  loadLeaderboard();
   document.getElementById('pickerStatus').textContent = message || '';
 }
 
@@ -1140,14 +1154,20 @@ async function readPickedFolder(fileList) {
     } });
   }
   if (files.length === 0) return showPicker('No Claude Code transcripts found there. Choose the .claude folder in your home folder.');
+  let report;
   try {
     const history = historyFile ? parseJSONL(await historyFile.text()) : [];
-    DATA = await ClaudeSpendReport.buildReport(files, history);
+    report = await ClaudeSpendReport.buildReport(files, history);
   } catch (err) {
     return showPicker('Could not read that folder: ' + err.message);
   }
   document.getElementById('picker').style.display = 'none';
-  render();
+  document.getElementById('app').insertBefore(document.getElementById('leaderboardTab'), document.querySelector('#app .footer'));
+  showReport(report);
+  showTab('usage');
+  lbSynced = false; // new totals from this folder
+  if (LB) renderLeaderboard(); // now offers Join
+  syncMyEntry();
 }
 
 async function refreshData() {
@@ -1163,6 +1183,20 @@ async function refreshData() {
   if (errEl) errEl.remove();
   try { await fetch('/api/refresh'); } catch {}
   await fetchData();
+}
+
+function showReport(report) {
+  FULL = report;
+  setPeriod(period);
+}
+
+// All time, or the last 30 days rebuilt from the same responses (the leaderboard's window).
+function setPeriod(p) {
+  period = p;
+  document.querySelectorAll('[id^="period-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'period-' + p)));
+  DATA = p === 'all' ? FULL : ClaudeSpendReport.lastDays(FULL, 30);
+  closeDrilldown(); // its session may not be in this view
+  render();
 }
 
 function render() {
@@ -1882,7 +1916,7 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
 // The artifact's rules let everyone read the board and each person write only their own entry.
 let LB = null;
 let lbMetric = 'tokens';
-let lbDb = null, lbUser = null, lbMyId = null, lbCanWrite = null, lbStarted = false, lbSynced = false;
+let lbDb = null, lbUser = null, lbMyId = null, lbCanWrite = null, lbStarted = false, lbSynced = false, lbConfirmed = false;
 const NO_WRITE_ACCESS = 'You can see this leaderboard but not join it. Ask the owner of this artifact to give you Contributor access.';
 
 function showTab(name) {
@@ -1917,19 +1951,25 @@ async function loadLeaderboard() {
       // Entries are other people's input: coerce the numbers, and renderLeaderboard escapes the names.
       entries: docs.map(d => ({ id: d.id, name: names[d.id].name || 'Someone', tokens30d: Number(d.tokens30d) || 0, cost30d: Number(d.cost30d) || 0, updatedAt: String(d.updatedAt || '') })),
     };
+    lbConfirmed = lbConfirmed || !snap.metadata.fromCache;
     renderLeaderboard();
-    // Keep your entry current: once per visit, re-send your totals if they changed.
-    if (mine && !lbSynced && !snap.metadata.fromCache) {
-      lbSynced = true;
-      const now = ClaudeSpendReport.scoresFrom(DATA);
-      if (now.tokens30d !== mine.tokens30d || now.cost30d !== mine.cost30d) {
-        saveMyEntry().catch(err => renderLeaderboard('Your totals were not updated: ' + (err?.message || err)));
-      }
-    }
+    syncMyEntry();
   }, err => {
     clearTimeout(timer);
     join.innerHTML = '<p class="lb-error">The leaderboard is unavailable (' + escapeHtml(err?.code || 'error') + ').</p>';
   });
+}
+
+// Keeps your entry current: once per folder read, re-sends your totals if they changed.
+// Waits for both your folder and a board confirmed by the database, whichever comes last.
+function syncMyEntry() {
+  if (lbSynced || !DATA || !lbConfirmed || !LB?.me) return;
+  lbSynced = true;
+  const mine = LB.entries.find(e => e.id === lbMyId);
+  const now = ClaudeSpendReport.scoresFrom(DATA);
+  if (now.tokens30d !== mine.tokens30d || now.cost30d !== mine.cost30d) {
+    saveMyEntry().catch(err => renderLeaderboard('Your totals were not updated: ' + (err?.message || err)));
+  }
 }
 
 function saveMyEntry() {
@@ -1956,12 +1996,13 @@ function renderLeaderboard(errorMessage) {
   const body = document.getElementById('lbBody');
   if (LB.me) {
     join.innerHTML = '<p>You are on the leaderboard as <strong>' + escapeHtml(LB.me.name) + '</strong>. '
-      + 'Your totals are updated each time you choose your folder and open this tab.</p>'
+      + 'Your totals are updated each time you choose your folder.</p>'
       + '<div class="lb-row"><button class="refresh-btn" onclick="leaveLeaderboard(this)">Leave the leaderboard</button></div>';
   } else {
     join.innerHTML = '<p>You are not on the leaderboard. Joining shares your claude.ai name and two numbers: '
       + 'your tokens and estimated API cost for the last 30 days. Prompts, projects and file names stay in this tab.</p>'
       + (lbCanWrite === false ? '<p>' + escapeHtml(NO_WRITE_ACCESS) + '</p>'
+        : !DATA ? '<p>To join, choose your folder above.</p>'
         : '<div class="lb-row"><button class="refresh-btn" onclick="joinLeaderboard()">Join the leaderboard</button></div>');
   }
   if (errorMessage) join.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
