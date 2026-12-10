@@ -3,45 +3,81 @@ const path = require('path');
 const os = require('os');
 const readline = require('readline');
 
-// Anthropic API pricing per token (from platform.claude.com/docs/en/about-claude/pricing)
-// Note: These are API-equivalent estimates. Claude Code subscription pricing differs.
-// Cache write = 1.25x base input (5-min TTL). Cache read = 0.1x base input.
-const MODEL_PRICING = {
-  // Opus 4.5, 4.6: $5/MTok in, $25/MTok out
-  'opus-4.5': { input: 5 / 1e6, output: 25 / 1e6, cacheWrite: 6.25 / 1e6, cacheRead: 0.50 / 1e6 },
-  'opus-4.6': { input: 5 / 1e6, output: 25 / 1e6, cacheWrite: 6.25 / 1e6, cacheRead: 0.50 / 1e6 },
-  // Opus 4.0, 4.1: $15/MTok in, $75/MTok out
-  'opus-4.0': { input: 15 / 1e6, output: 75 / 1e6, cacheWrite: 18.75 / 1e6, cacheRead: 1.50 / 1e6 },
-  'opus-4.1': { input: 15 / 1e6, output: 75 / 1e6, cacheWrite: 18.75 / 1e6, cacheRead: 1.50 / 1e6 },
-  // Sonnet 3.7, 4, 4.5, 4.6: $3/MTok in, $15/MTok out
-  sonnet: { input: 3 / 1e6, output: 15 / 1e6, cacheWrite: 3.75 / 1e6, cacheRead: 0.30 / 1e6 },
-  // Haiku 4.5: $1/MTok in, $5/MTok out
-  'haiku-4.5': { input: 1 / 1e6, output: 5 / 1e6, cacheWrite: 1.25 / 1e6, cacheRead: 0.10 / 1e6 },
-  // Haiku 3.5: $0.80/MTok in, $4/MTok out
-  'haiku-3.5': { input: 0.80 / 1e6, output: 4 / 1e6, cacheWrite: 1.00 / 1e6, cacheRead: 0.08 / 1e6 },
+// Anthropic API prices in $/MTok as [input, output, cache read], from
+// https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-10).
+// These are API-equivalent estimates. Claude Code subscription pricing differs.
+// Cache writes cost 1.25x input for the 5-minute TTL and 2x input for the 1-hour TTL.
+// Keys match the end of the model ID once the date suffix is removed.
+const MODEL_PRICES = {
+  'fable-5-2': [8, 40, 0.20], 'mythos-5-2': [8, 40, 0.20],
+  'fable-5-1': [10, 50, 0.25], 'mythos-5-1': [10, 50, 0.25],
+  'fable-5': [10, 50, 1], 'mythos-5': [10, 50, 1],
+  'opus-5-5': [4, 20, 0.20],
+  'opus-5': [5, 25, 0.50],
+  'opus-4-8': [5, 25, 0.50], 'opus-4-7': [5, 25, 0.50], 'opus-4-6': [5, 25, 0.50], 'opus-4-5': [5, 25, 0.50],
+  'opus-4-1': [15, 75, 1.50], 'opus-4': [15, 75, 1.50],
+  'sonnet-5-5': [2, 10, 0.10],
+  'sonnet-5': [2, 10, 0.20],
+  'sonnet-4-6': [3, 15, 0.30], 'sonnet-4-5': [3, 15, 0.30], 'sonnet-4': [3, 15, 0.30], '3-7-sonnet': [3, 15, 0.30],
+  'haiku-5-5': [0.10, 0.50, 0.01],
+  'haiku-4-5': [1, 5, 0.10],
+  '3-5-haiku': [0.80, 4, 0.08],
 };
-const DEFAULT_PRICING = MODEL_PRICING.sonnet;
+// Haiku 5.5 charges more for the whole request when its prompt (input + cache reads + cache writes) is over 100K tokens.
+const LONG_PROMPT_PRICES = { 'haiku-5-5': { over: 100_000, prices: [0.50, 2.50, 0.05] } };
+// Fast mode [input, output]; cache multipliers apply on top.
+const FAST_PRICES = { 'fable-5-2': [16, 80], 'mythos-5-2': [16, 80], 'opus-5-5': [8, 40], 'opus-5': [10, 50] };
+const WEB_SEARCH_PRICE = 10 / 1000; // $ per search
+const US_INFERENCE_MULTIPLIER = 1.1; // usage.inference_geo === 'us'
 
-function getPricing(model) {
-  if (!model) return DEFAULT_PRICING;
-  const m = model.toLowerCase();
-  if (m.includes('opus')) {
-    // Opus 4.5/4.6 are cheaper than Opus 4.0/4.1
-    if (m.includes('4-6') || m.includes('4.6')) return MODEL_PRICING['opus-4.6'];
-    if (m.includes('4-5') || m.includes('4.5')) return MODEL_PRICING['opus-4.5'];
-    if (m.includes('4-1') || m.includes('4.1')) return MODEL_PRICING['opus-4.1'];
-    return MODEL_PRICING['opus-4.0']; // Opus 4.0 and Opus 3
+function priceKey(model) {
+  const id = String(model || '').toLowerCase().replace(/\[.*$|@.*$|-\d{8}.*$|-latest$/g, '');
+  return Object.keys(MODEL_PRICES).find(k => id === k || id.endsWith('-' + k));
+}
+
+// Returns { cost, uncachedCost } in dollars, or null when the model has no known price.
+// uncachedCost is what the same request would cost if every prompt token were billed as plain input.
+function priceUsage(model, usage, notes = {}) {
+  const key = priceKey(model);
+  if (!key) return null;
+  const input = usage.input_tokens || 0;
+  const cacheWrite = usage.cache_creation_input_tokens || 0;
+  const cacheRead = usage.cache_read_input_tokens || 0;
+  const output = usage.output_tokens || 0;
+  const prompt = input + cacheWrite + cacheRead;
+
+  let [inPrice, outPrice, readPrice] = MODEL_PRICES[key];
+  const long = LONG_PROMPT_PRICES[key];
+  if (long && prompt > long.over) [inPrice, outPrice, readPrice] = long.prices;
+  if (usage.speed === 'fast') {
+    const fast = FAST_PRICES[key];
+    if (fast) {
+      readPrice *= fast[0] / inPrice;
+      [inPrice, outPrice] = fast;
+    } else if (notes.fastAtStandard) {
+      notes.fastAtStandard.add(model);
+    }
   }
-  if (m.includes('sonnet')) return MODEL_PRICING.sonnet;
-  if (m.includes('haiku')) {
-    if (m.includes('4-5') || m.includes('4.5')) return MODEL_PRICING['haiku-4.5'];
-    return MODEL_PRICING['haiku-3.5'];
-  }
-  return DEFAULT_PRICING;
+
+  // Older logs only carry the rolled-up total; price those writes at the 5-minute rate.
+  const write1h = Math.min(usage.cache_creation?.ephemeral_1h_input_tokens || 0, cacheWrite);
+  const write5m = cacheWrite - write1h;
+  const geo = usage.inference_geo === 'us' ? US_INFERENCE_MULTIPLIER : 1;
+  const search = (usage.server_tool_use?.web_search_requests || 0) * WEB_SEARCH_PRICE;
+  const cost = (input * inPrice + write5m * inPrice * 1.25 + write1h * inPrice * 2
+    + cacheRead * readPrice + output * outPrice) / 1e6 * geo + search;
+  const uncachedCost = (prompt * inPrice + output * outPrice) / 1e6 * geo + search;
+  return { cost, uncachedCost };
 }
 
 function getClaudeDir() {
-  return path.join(os.homedir(), '.claude');
+  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
+// Calendar date in the user's timezone (YYYY-MM-DD), not UTC.
+function localDate(timestamp) {
+  const d = new Date(timestamp);
+  return isNaN(d) ? null : d.toLocaleDateString('en-CA');
 }
 
 async function parseJSONLFile(filePath) {
@@ -60,12 +96,17 @@ async function parseJSONLFile(filePath) {
   return lines;
 }
 
-function extractSessionData(entries) {
+// ctx.seen: message keys already counted (Claude Code writes one line per content block,
+// and resumed sessions repeat earlier messages, so the same API response appears many times).
+// ctx.unpriced: model -> tokens with no known price. ctx.fastAtStandard: fast-mode models priced at standard rates.
+function extractSessionData(entries, ctx = {}, isSubagent = false) {
+  const seen = ctx.seen || new Set();
   const queries = [];
+  const byKey = new Map();
   let pendingUserMessage = null;
 
   for (const entry of entries) {
-    if (entry.type === 'user' && entry.message?.role === 'user') {
+    if (!isSubagent && entry.type === 'user' && entry.message?.role === 'user') {
       const content = entry.message.content;
       if (entry.isMeta) continue;
       if (typeof content === 'string' && (
@@ -75,7 +116,9 @@ function extractSessionData(entries) {
 
       const textContent = typeof content === 'string'
         ? content
-        : content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+        : Array.isArray(content)
+          ? content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+          : '';
       pendingUserMessage = {
         text: textContent || null,
         timestamp: entry.timestamp,
@@ -83,29 +126,32 @@ function extractSessionData(entries) {
     }
 
     if (entry.type === 'assistant' && entry.message?.usage) {
-      const usage = entry.message.usage;
-      const model = entry.message.model || 'unknown';
+      const msg = entry.message;
+      const model = msg.model || 'unknown';
       if (model === '<synthetic>') continue;
 
-      const pricing = getPricing(model);
+      const tools = Array.isArray(msg.content)
+        ? msg.content.filter(b => b.type === 'tool_use' && b.name).map(b => b.name)
+        : [];
+      const key = msg.id ? msg.id + ':' + (entry.requestId || '') : null;
+      if (key && byKey.has(key)) {
+        byKey.get(key).tools.push(...tools); // another content block of a response already counted
+        continue;
+      }
+      if (key && seen.has(key)) continue; // counted in another file
+      if (key) seen.add(key);
+
+      const usage = msg.usage;
       const inputTokens = usage.input_tokens || 0;
       const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
       const cacheReadTokens = usage.cache_read_input_tokens || 0;
       const outputTokens = usage.output_tokens || 0;
       const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
-      const cost = (inputTokens * pricing.input)
-        + (cacheCreationTokens * pricing.cacheWrite)
-        + (cacheReadTokens * pricing.cacheRead)
-        + (outputTokens * pricing.output);
+      const priced = priceUsage(model, usage, ctx);
+      if (!priced && ctx.unpriced) ctx.unpriced[model] = (ctx.unpriced[model] || 0) + totalTokens;
 
-      const tools = [];
-      if (Array.isArray(entry.message.content)) {
-        for (const block of entry.message.content) {
-          if (block.type === 'tool_use' && block.name) tools.push(block.name);
-        }
-      }
-
-      queries.push({
+      const query = {
+        // Only the first response after a user message carries its prompt; the rest of the turn is continuation.
         userPrompt: pendingUserMessage?.text || null,
         userTimestamp: pendingUserMessage?.timestamp || null,
         assistantTimestamp: entry.timestamp,
@@ -115,13 +161,40 @@ function extractSessionData(entries) {
         cacheReadTokens,
         outputTokens,
         totalTokens,
-        cost,
+        cost: priced ? priced.cost : null,
+        uncachedCost: priced ? priced.uncachedCost : null,
         tools,
-      });
+        isSubagent,
+      };
+      pendingUserMessage = null;
+      if (key) byKey.set(key, query);
+      queries.push(query);
     }
   }
 
   return queries;
+}
+
+// Every .jsonl under a project dir, grouped by session. Subagent transcripts live at
+// <session-id>/subagents/**/agent-*.jsonl and belong to that session.
+function listSessionFiles(dir) {
+  let files;
+  try {
+    files = fs.readdirSync(dir, { recursive: true });
+  } catch {
+    return [];
+  }
+  return files
+    .filter(f => f.endsWith('.jsonl'))
+    .sort()
+    .map(f => {
+      const parts = f.split(path.sep);
+      return parts.length === 1
+        ? { filePath: path.join(dir, f), sessionId: path.basename(f, '.jsonl'), isSubagent: false }
+        : { filePath: path.join(dir, f), sessionId: parts[0], isSubagent: true };
+    })
+    // Main transcripts first, so a message repeated in a subagent file stays with the main thread.
+    .sort((a, b) => a.isSubagent - b.isSubagent);
 }
 
 async function parseAllSessions() {
@@ -159,34 +232,36 @@ async function parseAllSessions() {
     }
   });
 
+  const ctx = { seen: new Set(), unpriced: {}, fastAtStandard: new Set() };
   const sessions = [];
   const dailyMap = {};
   const modelMap = {};
   const allPrompts = []; // for "most expensive prompts" across all sessions
 
   for (const projectDir of projectDirs) {
-    const dir = path.join(projectsDir, projectDir);
-    let files;
-    try {
-      files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl'));
-    } catch {
-      continue; // Skip directories we can't read
-    }
-
-    for (const file of files) {
-      const filePath = path.join(dir, file);
-      const sessionId = path.basename(file, '.jsonl');
-
+    const bySession = new Map();
+    for (const { filePath, sessionId, isSubagent } of listSessionFiles(path.join(projectsDir, projectDir))) {
       let entries;
       try {
         entries = await parseJSONLFile(filePath);
       } catch {
         continue;
       }
-      if (entries.length === 0) continue;
-
-      const queries = extractSessionData(entries);
+      const queries = extractSessionData(entries, ctx, isSubagent);
       if (queries.length === 0) continue;
+
+      const s = bySession.get(sessionId) || { queries: [], firstTimestamp: null };
+      s.queries.push(...queries);
+      const ts = entries.find(e => e.timestamp)?.timestamp;
+      if (ts && (!s.firstTimestamp || ts < s.firstTimestamp)) s.firstTimestamp = ts;
+      bySession.set(sessionId, s);
+    }
+
+    for (const [sessionId, { queries, firstTimestamp }] of bySession) {
+      // Interleave subagent calls with the main thread so they count toward the turn that spawned them.
+      if (queries.some(q => q.isSubagent)) {
+        queries.sort((a, b) => String(a.assistantTimestamp).localeCompare(String(b.assistantTimestamp)));
+      }
 
       let inputTokens = 0, outputTokens = 0, cacheCreationTokens = 0, cacheReadTokens = 0, cost = 0;
       for (const q of queries) {
@@ -194,12 +269,10 @@ async function parseAllSessions() {
         outputTokens += q.outputTokens;
         cacheCreationTokens += q.cacheCreationTokens;
         cacheReadTokens += q.cacheReadTokens;
-        cost += q.cost;
+        cost += q.cost || 0;
       }
       const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
-
-      const firstTimestamp = entries.find(e => e.timestamp)?.timestamp;
-      const date = firstTimestamp ? firstTimestamp.split('T')[0] : 'unknown';
+      const date = localDate(firstTimestamp) || 'unknown';
 
       // Primary model
       const modelCounts = {};
@@ -212,8 +285,8 @@ async function parseAllSessions() {
         || queries.find(q => q.userPrompt)?.userPrompt
         || '(no prompt)';
 
-      // Collect per-prompt data for "most expensive prompts"
-      // Group consecutive queries under the same user prompt
+      // Collect per-prompt data for "most expensive prompts":
+      // each user prompt plus every query that follows it until the next prompt
       let currentPrompt = null;
       let promptInput = 0, promptOutput = 0, promptCacheCreation = 0, promptCacheRead = 0, promptCost = 0;
       const flushPrompt = () => {
@@ -233,7 +306,7 @@ async function parseAllSessions() {
         }
       };
       for (const q of queries) {
-        if (q.userPrompt && q.userPrompt !== currentPrompt) {
+        if (q.userPrompt) {
           flushPrompt();
           currentPrompt = q.userPrompt;
           promptInput = 0;
@@ -246,7 +319,7 @@ async function parseAllSessions() {
         promptOutput += q.outputTokens;
         promptCacheCreation += q.cacheCreationTokens;
         promptCacheRead += q.cacheReadTokens;
-        promptCost += q.cost;
+        promptCost += q.cost || 0;
       }
       flushPrompt();
 
@@ -267,19 +340,22 @@ async function parseAllSessions() {
         cost,
       });
 
-      // Daily
-      if (date !== 'unknown') {
-        if (!dailyMap[date]) {
-          dailyMap[date] = { date, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, sessions: 0, queries: 0 };
+      // Daily: each query counts on the local day it ran, so sessions that cross midnight split correctly
+      for (const q of queries) {
+        const day = localDate(q.assistantTimestamp) || (date !== 'unknown' ? date : null);
+        if (!day) continue;
+        if (!dailyMap[day]) {
+          dailyMap[day] = { date: day, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, sessions: new Set(), queries: 0 };
         }
-        dailyMap[date].inputTokens += inputTokens;
-        dailyMap[date].outputTokens += outputTokens;
-        dailyMap[date].cacheCreationTokens += cacheCreationTokens;
-        dailyMap[date].cacheReadTokens += cacheReadTokens;
-        dailyMap[date].totalTokens += totalTokens;
-        dailyMap[date].cost += cost;
-        dailyMap[date].sessions += 1;
-        dailyMap[date].queries += queries.length;
+        const d = dailyMap[day];
+        d.inputTokens += q.inputTokens;
+        d.outputTokens += q.outputTokens;
+        d.cacheCreationTokens += q.cacheCreationTokens;
+        d.cacheReadTokens += q.cacheReadTokens;
+        d.totalTokens += q.totalTokens;
+        d.cost += q.cost || 0;
+        d.sessions.add(sessionId);
+        d.queries += 1;
       }
 
       // Model
@@ -293,10 +369,26 @@ async function parseAllSessions() {
         modelMap[q.model].cacheCreationTokens += q.cacheCreationTokens;
         modelMap[q.model].cacheReadTokens += q.cacheReadTokens;
         modelMap[q.model].totalTokens += q.totalTokens;
-        modelMap[q.model].cost += q.cost;
+        modelMap[q.model].cost += q.cost || 0;
         modelMap[q.model].queryCount += 1;
       }
     }
+  }
+
+  const unpricedModels = Object.keys(ctx.unpriced);
+  if (unpricedModels.length > 0) {
+    warnings.push({
+      type: 'unpriced-model',
+      message: 'No price known for ' + unpricedModels.map(m => m + ' (' + fmt(ctx.unpriced[m]) + ' tokens)').join(', ')
+        + '. Their tokens are counted, but costs leave them out.',
+    });
+  }
+  if (ctx.fastAtStandard.size > 0) {
+    warnings.push({
+      type: 'fast-mode-unpriced',
+      message: 'Fast mode was used with ' + [...ctx.fastAtStandard].join(', ')
+        + ', which has no known fast-mode price. Those requests are priced at standard rates, so their cost is understated.',
+    });
   }
 
   sessions.sort((a, b) => b.totalTokens - a.totalTokens);
@@ -308,7 +400,7 @@ async function parseAllSessions() {
     if (!projectMap[proj]) {
       projectMap[proj] = {
         project: proj,
-        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0,
         sessionCount: 0, queryCount: 0,
         modelMap: {},
         allPrompts: [],
@@ -317,33 +409,43 @@ async function parseAllSessions() {
     const p = projectMap[proj];
     p.inputTokens += session.inputTokens;
     p.outputTokens += session.outputTokens;
+    p.cacheCreationTokens += session.cacheCreationTokens;
+    p.cacheReadTokens += session.cacheReadTokens;
     p.totalTokens += session.totalTokens;
+    p.cost += session.cost;
     p.sessionCount += 1;
     p.queryCount += session.queryCount;
 
     for (const q of session.queries) {
       if (q.model === '<synthetic>' || q.model === 'unknown') continue;
       if (!p.modelMap[q.model]) {
-        p.modelMap[q.model] = { model: q.model, inputTokens: 0, outputTokens: 0, totalTokens: 0, queryCount: 0 };
+        p.modelMap[q.model] = { model: q.model, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, queryCount: 0 };
       }
       const m = p.modelMap[q.model];
       m.inputTokens += q.inputTokens;
       m.outputTokens += q.outputTokens;
+      m.cacheCreationTokens += q.cacheCreationTokens;
+      m.cacheReadTokens += q.cacheReadTokens;
       m.totalTokens += q.totalTokens;
+      m.cost += q.cost || 0;
       m.queryCount += 1;
     }
 
     // Per-project prompt grouping with tool tracking
-    let curPrompt = null, curInput = 0, curOutput = 0, curConts = 0;
+    let curPrompt = null, curInput = 0, curOutput = 0, curCacheCreation = 0, curCacheRead = 0, curCost = 0, curConts = 0;
     let curModels = {}, curTools = {};
     const flushProjectPrompt = () => {
-      if (curPrompt && (curInput + curOutput) > 0) {
+      const curTotal = curInput + curOutput + curCacheCreation + curCacheRead;
+      if (curPrompt && curTotal > 0) {
         const topModel = Object.entries(curModels).sort((a, b) => b[1] - a[1])[0]?.[0] || session.model;
         p.allPrompts.push({
           prompt: curPrompt.substring(0, 300),
           inputTokens: curInput,
           outputTokens: curOutput,
-          totalTokens: curInput + curOutput,
+          cacheCreationTokens: curCacheCreation,
+          cacheReadTokens: curCacheRead,
+          totalTokens: curTotal,
+          cost: curCost,
           continuations: curConts,
           model: topModel,
           toolCounts: { ...curTools },
@@ -353,16 +455,19 @@ async function parseAllSessions() {
       }
     };
     for (const q of session.queries) {
-      if (q.userPrompt && q.userPrompt !== curPrompt) {
+      if (q.userPrompt) {
         flushProjectPrompt();
         curPrompt = q.userPrompt;
-        curInput = 0; curOutput = 0; curConts = 0;
+        curInput = 0; curOutput = 0; curCacheCreation = 0; curCacheRead = 0; curCost = 0; curConts = 0;
         curModels = {}; curTools = {};
-      } else if (!q.userPrompt) {
+      } else {
         curConts++;
       }
       curInput += q.inputTokens;
       curOutput += q.outputTokens;
+      curCacheCreation += q.cacheCreationTokens;
+      curCacheRead += q.cacheReadTokens;
+      curCost += q.cost || 0;
       if (q.model && q.model !== '<synthetic>') curModels[q.model] = (curModels[q.model] || 0) + 1;
       for (const t of q.tools || []) curTools[t] = (curTools[t] || 0) + 1;
     }
@@ -373,14 +478,19 @@ async function parseAllSessions() {
     project: p.project,
     inputTokens: p.inputTokens,
     outputTokens: p.outputTokens,
+    cacheCreationTokens: p.cacheCreationTokens,
+    cacheReadTokens: p.cacheReadTokens,
     totalTokens: p.totalTokens,
+    cost: p.cost,
     sessionCount: p.sessionCount,
     queryCount: p.queryCount,
     modelBreakdown: Object.values(p.modelMap).sort((a, b) => b.totalTokens - a.totalTokens),
     topPrompts: (p.allPrompts || []).sort((a, b) => b.totalTokens - a.totalTokens).slice(0, 10),
   })).sort((a, b) => b.totalTokens - a.totalTokens);
 
-  const dailyUsage = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date));
+  const dailyUsage = Object.values(dailyMap)
+    .map(d => ({ ...d, sessions: d.sessions.size }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   // Top 20 most expensive individual prompts
   allPrompts.sort((a, b) => b.totalTokens - a.totalTokens);
@@ -391,10 +501,14 @@ async function parseAllSessions() {
   const totalCost = sessions.reduce((sum, s) => sum + s.cost, 0);
   const totalAllInput = sessions.reduce((sum, s) => sum + s.inputTokens + s.cacheCreationTokens + s.cacheReadTokens, 0);
 
-  // What caching saved: cache reads at full input price minus what they actually cost
-  const avgInputPrice = DEFAULT_PRICING.input;
-  const avgCacheReadPrice = DEFAULT_PRICING.cacheRead;
-  const totalSaved = totalCacheReadTokens * (avgInputPrice - avgCacheReadPrice);
+  // What caching saved: each priced request at its own model's rates, as if every prompt token
+  // were plain input, minus what it cost. Cache writes cost more than plain input, so this nets them out.
+  let totalSaved = 0;
+  for (const s of sessions) {
+    for (const q of s.queries) {
+      if (q.cost !== null) totalSaved += q.uncachedCost - q.cost;
+    }
+  }
   const cacheHitRate = totalAllInput > 0 ? totalCacheReadTokens / totalAllInput : 0;
 
   const grandTotals = {
@@ -447,18 +561,19 @@ function generateInsights(sessions, allPrompts, totals) {
     insights.push({
       id: 'vague-prompts',
       type: 'warning',
-      title: 'Short, vague messages are costing you the most',
-      description: `${shortExpensive.length} times you sent a short message like ${examples.map(e => '"' + e + '"').join(', ')} -- and each message burned at least 100K tokens just trying to figure out what you wanted. Across all ${shortExpensive.length} messages, that adds up to ${fmt(totalWasted)} tokens total -- spent re-reading your conversation, searching files, and making multiple attempts because the instruction was too vague.`,
-      action: 'Try being specific. Instead of "Yes", say "Yes, update the login page and run the tests." It gives Claude a clear target, so it finishes faster and uses fewer tokens.',
+      title: 'Short replies started some of your biggest turns',
+      description: `${shortExpensive.length} times a short message like ${examples.map(e => '"' + e + '"').join(', ')} was followed by at least 100K tokens of work, ${fmt(totalWasted)} tokens in all (including any subagents it started). When the reply approves a plan Claude just laid out, that work was planned and is expected. It is waste only when Claude has to guess what you meant and explore to find out.`,
+      action: 'If the reply approves a plan, nothing to change. If not, say what you want: "Yes, update the login page and run the tests" gives Claude a clear target, so it finishes faster and uses fewer tokens.',
     });
   }
 
-  // 2. Long conversations getting more expensive over time
-  const longSessions = sessions.filter(s => s.queries.length > 50);
+  // 2. Long conversations getting more expensive over time (main thread only: subagents have their own context)
+  const mainQueries = s => s.queries.filter(q => !q.isSubagent);
+  const longSessions = sessions.map(s => ({ s, queries: mainQueries(s) })).filter(x => x.queries.length > 50);
   if (longSessions.length > 0) {
-    const growthData = longSessions.map(s => {
-      const first5 = s.queries.slice(0, 5).reduce((sum, q) => sum + q.totalTokens, 0) / Math.min(5, s.queries.length);
-      const last5 = s.queries.slice(-5).reduce((sum, q) => sum + q.totalTokens, 0) / Math.min(5, s.queries.length);
+    const growthData = longSessions.map(({ s, queries }) => {
+      const first5 = queries.slice(0, 5).reduce((sum, q) => sum + q.totalTokens, 0) / 5;
+      const last5 = queries.slice(-5).reduce((sum, q) => sum + q.totalTokens, 0) / 5;
       return { session: s, first5, last5, ratio: last5 / Math.max(first5, 1) };
     }).filter(g => g.ratio > 2);
 
@@ -618,13 +733,12 @@ function generateInsights(sessions, allPrompts, totals) {
 
   // 10. Heavy context on first message (large CLAUDE.md or system prompts)
   if (sessions.length >= 5) {
-    const heavyStarts = sessions.filter(s => {
-      const firstQuery = s.queries[0];
-      return firstQuery && firstQuery.inputTokens > 50_000;
-    });
+    // Context size is every prompt token, not just the uncached part (Claude Code caches almost all of it)
+    const contextOf = q => q.inputTokens + q.cacheCreationTokens + q.cacheReadTokens;
+    const heavyStarts = sessions.map(s => mainQueries(s)[0]).filter(q => q && contextOf(q) > 50_000).map(contextOf);
     if (heavyStarts.length >= 5) {
-      const avgStartTokens = Math.round(heavyStarts.reduce((s, ses) => s + ses.queries[0].inputTokens, 0) / heavyStarts.length);
-      const totalOverhead = heavyStarts.reduce((s, ses) => s + ses.queries[0].inputTokens, 0);
+      const totalOverhead = heavyStarts.reduce((sum, t) => sum + t, 0);
+      const avgStartTokens = Math.round(totalOverhead / heavyStarts.length);
       insights.push({
         id: 'heavy-context',
         type: 'info',
@@ -636,7 +750,7 @@ function generateInsights(sessions, allPrompts, totals) {
   }
 
   // 11. Cache efficiency
-  if (totals.totalCacheReadTokens > 0) {
+  if (totals.totalCacheReadTokens > 0 && totals.totalSaved > 0) {
     const saved = totals.totalSaved;
     const hitRate = (totals.cacheHitRate * 100).toFixed(1);
     const withoutCaching = totals.totalCost + saved;
@@ -644,33 +758,32 @@ function generateInsights(sessions, allPrompts, totals) {
       id: 'cache-savings',
       type: 'info',
       title: `Caching saved you an estimated $${saved.toFixed(2)}`,
-      description: `Your cache hit rate is ${hitRate}% -- meaning ${hitRate}% of all input tokens were served from cache at 10x lower cost. Without caching, your estimated API-equivalent bill would be $${withoutCaching.toFixed(2)} instead of $${totals.totalCost.toFixed(2)}. Cache reads happen when Claude re-reads parts of the conversation that haven't changed since the last turn.`,
+      description: `Your cache hit rate is ${hitRate}% -- meaning ${hitRate}% of all input tokens were served from cache at a tenth of the input price or less (newer models charge as little as 1/40th). Without caching, your estimated API-equivalent bill would be $${withoutCaching.toFixed(2)} instead of $${totals.totalCost.toFixed(2)}. Cache reads happen when Claude re-reads parts of the conversation that haven't changed since the last turn.`,
       action: 'Caching works best in longer conversations where context stays stable. Shorter sessions mean less cache reuse but also less context growth. The sweet spot is medium-length focused sessions on a single task.',
     });
   }
 
   // 12. Smart /clear suggestion based on inflection points
-  const qualifyingSessions = sessions.filter(s => s.queries.length >= 10);
+  const qualifyingSessions = sessions.map(mainQueries).filter(queries => queries.length >= 10);
   if (qualifyingSessions.length >= 3) {
     const inflections = [];
-    for (const s of qualifyingSessions) {
-      const queries = s.queries;
+    for (const queries of qualifyingSessions) {
       // Compute baseline: avg cost of first 5 turns
       const baselineSlice = queries.slice(0, 5);
-      const baselineCost = baselineSlice.reduce((sum, q) => sum + q.cost, 0) / baselineSlice.length;
+      const baselineCost = baselineSlice.reduce((sum, q) => sum + (q.cost || 0), 0) / baselineSlice.length;
       if (baselineCost <= 0) continue;
 
       // Find inflection: rolling 3-turn avg exceeds 2x baseline
       let inflectionTurn = null;
       for (let i = 2; i < queries.length; i++) {
-        const windowCost = (queries[i].cost + queries[i - 1].cost + queries[i - 2].cost) / 3;
+        const windowCost = ((queries[i].cost || 0) + (queries[i - 1].cost || 0) + (queries[i - 2].cost || 0)) / 3;
         if (windowCost > baselineCost * 2) {
           inflectionTurn = i - 1; // 0-indexed turn where it starts
           break;
         }
       }
       if (inflectionTurn !== null) {
-        const laterCost = queries.slice(inflectionTurn).reduce((s, q) => s + q.cost, 0) / (queries.length - inflectionTurn);
+        const laterCost = queries.slice(inflectionTurn).reduce((s, q) => s + (q.cost || 0), 0) / (queries.length - inflectionTurn);
         inflections.push({ turn: inflectionTurn, multiplier: laterCost / baselineCost });
       }
     }
@@ -701,4 +814,4 @@ function fmt(n) {
   return n.toLocaleString();
 }
 
-module.exports = { parseAllSessions };
+module.exports = { parseAllSessions, priceUsage, extractSessionData };

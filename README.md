@@ -33,6 +33,7 @@ That's it. Opens a dashboard in your browser.
 - Reads your local Claude Code session files (nothing leaves your machine)
 - Shows token usage per conversation, per day, and per model
 - Surfaces insights like which prompts cost the most and usage patterns
+- Estimates API-equivalent cost from Anthropic's published prices, including subagents, 5-minute and 1-hour cache writes, and fast mode. A model with no known price is flagged, not guessed. Subscription plans bill differently.
 
 
 ## Options
@@ -42,9 +43,11 @@ claude-spend --port 8080   # custom port (default: 3456)
 claude-spend --no-open     # don't auto-open browser
 ```
 
+claude-spend reads `~/.claude/` by default. If you set `CLAUDE_CONFIG_DIR` for Claude Code, it reads that directory instead.
+
 ## Privacy
 
-All data stays local. claude-spend reads files from `~/.claude/` on your machine and serves a dashboard on localhost. No data is sent anywhere.
+All data stays local. claude-spend reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. No data is sent anywhere.
 
 ## License
 

@@ -736,7 +736,7 @@
         </div>
         <div class="how-tokens-step">
           <span class="step-label">Message 2</span>
-          <span class="step-desc">You reply "Try the other file." Claude reuses message 1 from cache (<span style="color:var(--amber)">cache read</span> — 10x cheaper) and only processes your new message fresh (<span style="color:var(--indigo)">input</span>). Then saves the updated conversation (<span style="color:var(--rose)">cache write</span>).</span>
+          <span class="step-desc">You reply "Try the other file." Claude reuses message 1 from cache (<span style="color:var(--amber)">cache read</span> — 10x cheaper or more) and only processes your new message fresh (<span style="color:var(--indigo)">input</span>). Then saves the updated conversation (<span style="color:var(--rose)">cache write</span>).</span>
           <span class="step-tokens">~8K tokens</span>
         </div>
         <div class="how-tokens-step">
@@ -744,7 +744,7 @@
           <span class="step-desc">Claude reuses messages 1-2 from cache (<span style="color:var(--amber)">cache read</span>) and processes your new message fresh (<span style="color:var(--indigo)">input</span>). Claude's reply is <span style="color:var(--teal)">output</span>.</span>
           <span class="step-tokens">~14K tokens</span>
         </div>
-        <div class="how-tokens-total">Without caching, every message would be processed at full price. Cache reads save you up to 10x on repeated context.</div>
+        <div class="how-tokens-total">Without caching, every message would be processed at full price. Cache reads save you 10x or more on repeated context.</div>
       </div>
 
       <div class="how-tokens-types">
@@ -754,11 +754,11 @@
         </div>
         <div class="how-tokens-type">
           <div class="how-tokens-dot" style="background:var(--rose)"></div>
-          <div><strong>Cache writes</strong> — Claude saves your conversation so it doesn't re-process everything next time. Costs 1.25x input, but only happens once.</div>
+          <div><strong>Cache writes</strong> — Claude saves your conversation so it doesn't re-process everything next time. Costs 1.25x input for the 5-minute cache or 2x for the 1-hour cache, but only happens once.</div>
         </div>
         <div class="how-tokens-type">
           <div class="how-tokens-dot" style="background:var(--amber)"></div>
-          <div><strong>Cache reads</strong> — Follow-up messages reuse the saved context. 10x cheaper than input. More cache reads = more savings.</div>
+          <div><strong>Cache reads</strong> — Follow-up messages reuse the saved context. 10x cheaper than input or more, depending on the model. More cache reads = more savings.</div>
         </div>
         <div class="how-tokens-type">
           <div class="how-tokens-dot" style="background:var(--teal)"></div>
@@ -1038,13 +1038,13 @@ function renderStats() {
 
   const cards = [
     { label: 'Total Usage', value: fmt(t.totalTokens), sub: `${fmt(t.totalInputTokens)} input · ${fmt(t.totalCacheCreationTokens || 0)} cache writes · ${fmt(t.totalCacheReadTokens || 0)} cache reads · ${fmt(t.totalOutputTokens)} output`,
-      tip: 'All tokens across your conversations. Input = fresh context, cache writes = first-time caching, cache reads = reused from cache (10x cheaper), output = Claude\'s responses.' },
+      tip: 'All tokens across your conversations. Input = fresh context, cache writes = first-time caching, cache reads = reused from cache (10x cheaper or more), output = Claude\'s responses.' },
     { label: 'Conversations', value: fmtFull(t.totalSessions), sub: `Each one used ~${fmt(t.avgTokensPerSession)} tokens on average`,
       tip: 'Each time you start Claude Code and begin chatting, that counts as one conversation. A new conversation starts fresh with no prior context.' },
     { label: 'Messages Sent', value: fmtFull(t.totalQueries), sub: `Each message used ~${fmt(avgTokensPerMsg)} tokens on average`,
       tip: 'Every time you hit Enter and send something to Claude, that is one message. This includes follow-up tool calls Claude makes automatically behind the scenes.' },
     { label: 'Cache Hit Rate', value: `${((t.cacheHitRate || 0) * 100).toFixed(0)}%`, sub: `${fmt(t.totalCacheReadTokens || 0)} tokens served from cache`,
-      tip: 'The percentage of input tokens that were served from cache instead of being processed fresh. Higher is better -- cached tokens are 10x cheaper and help you stay under rate limits.' },
+      tip: 'The percentage of input tokens that were served from cache instead of being processed fresh. Higher is better -- cached tokens are 10x cheaper or more and help you stay under rate limits.' },
   ];
 
   document.getElementById('statsRow').innerHTML = cards.map((c, i) => `
