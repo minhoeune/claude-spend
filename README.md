@@ -4,7 +4,7 @@ See where your Claude Code tokens go. One command, zero setup.
 
 ## Original project
 
-This is a fork of [claude-spend](https://github.com/writetoaniketparihar-collab/claude-spend) by Aniket Parihar. Credit for the original tool goes to Aniket. This fork adds fixes to token and cost accounting and an opt-in leaderboard.
+This is a fork of [claude-spend](https://github.com/writetoaniketparihar-collab/claude-spend) by Aniket Parihar. Credit for the original tool goes to Aniket. This fork adds fixes to token and cost accounting, a claude.ai artifact version, and an opt-in leaderboard in that artifact.
 
 ## How does it look
 
@@ -27,7 +27,11 @@ npx -y github:minhoeune/claude-spend
 
 That's it. Opens a dashboard in your browser. (`npx claude-spend` runs the original package, without this fork's changes.)
 
-Or sign in with GitHub at https://constellation-claude-spend.vercel.app. It shows the command and opens your dashboard once it is running.
+### As a Claude artifact
+
+The same dashboard is also published as a claude.ai artifact, for people in the artifact owner's organization. Nothing needs to be installed. Open the artifact and choose your `.claude` folder. On a Mac, press Cmd+Shift+G in the file picker, type `~/.claude` and press Return. The browser reads the files in that tab and uploads nothing.
+
+The artifact is published from `src/public/index.html` and `src/report.js`. After changing either file, publish the artifact again. The page detects where it runs: on `127.0.0.1` it loads data from the CLI, and anywhere else it shows the folder picker and the leaderboard.
 
 
 ## What it does
@@ -49,26 +53,17 @@ claude-spend reads `~/.claude/` by default. If you set `CLAUDE_CONFIG_DIR` for C
 
 ## Leaderboard
 
-The Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default.
+The leaderboard is only in the artifact. Its Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default.
 
-To join, sign in at https://constellation-claude-spend.vercel.app with GitHub or a nickname. The site then opens your dashboard, which adds you to the leaderboard. Joining sends a name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you open the Leaderboard tab. Leaving deletes your entry.
+It uses your claude.ai sign-in, so there is no separate account. Joining needs Contributor access to the artifact. It shares your claude.ai name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you choose your folder and open the Leaderboard tab. Leaving deletes your entry.
 
-GitHub sign-in is verified, so nobody else can use your GitHub name. A nickname is held by a key saved in `~/.claude-spend/` on the computer where you first used it.
-
-### Hosting your own leaderboard
-
-The leaderboard API is `api/leaderboard.mjs`, a Vercel Function that stores entries in Upstash Redis.
-
-1. Import this repository into Vercel.
-2. In the Vercel project, add **Upstash for Redis** from Storage (Marketplace) and connect it. This sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
-3. For GitHub sign-in, create an OAuth app at https://github.com/settings/applications/new. Use your Vercel URL as the homepage and callback URL, and select **Enable Device Flow**. Set its Client ID as `GITHUB_CLIENT_ID` in the Vercel project, then redeploy. No client secret is needed: the website and the dashboard both sign in with a code entered at github.com/login/device, relayed by `api/auth.mjs`. Without it, people can still join the leaderboard with a nickname from their dashboard.
-4. Set `LEADERBOARD_URL` in `src/leaderboard.js` to your deployment URL, for example `https://your-project.vercel.app`, and commit.
-
-To test against another deployment without editing the code, set `CLAUDE_SPEND_LEADERBOARD_URL`.
+Each entry counts only the Claude Code transcripts on the computer that sent it. Usage on other computers, claude.ai chats, cloud sessions and direct API use are not included. If you join from two computers, the entry shows whichever one sent its totals last. The Leaderboard tab lists these limits.
 
 ## Privacy
 
-All data stays local unless you join the leaderboard. claude-spend reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. If you join the leaderboard, it sends only your name and the two totals above.
+The `npx` version sends nothing anywhere. It reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only.
+
+The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above, under your claude.ai account. As with any shared artifact, its owner can see who opened it.
 
 ## License
 

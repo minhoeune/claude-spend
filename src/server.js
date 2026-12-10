@@ -1,6 +1,5 @@
 const express = require('express');
 const path = require('path');
-const leaderboard = require('./leaderboard');
 
 function createServer() {
   const app = express();
@@ -27,14 +26,11 @@ function createServer() {
     }
   };
 
-  // Only this machine's dashboard may call the API. The Host check blocks DNS rebinding, and requiring
-  // JSON on POST blocks other websites from submitting forms here (for example, joining the leaderboard for you).
+  // Only this machine's dashboard may call the API. The Host check blocks DNS rebinding.
   app.use('/api', (req, res, next) => {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return res.status(403).json({ error: 'Forbidden' });
-    if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'Expected JSON' });
     next();
   });
-  app.use(express.json());
 
   app.get('/api/data', route(() => getData()));
 
@@ -45,20 +41,9 @@ function createServer() {
     return { ok: true, sessions: data.sessions.length };
   }));
 
-  app.get('/api/leaderboard', route(async () => leaderboard.board(await getData())));
-  // The website hands the dashboard the identity the user signed in with; joining uses it.
-  app.post('/api/leaderboard/join', route(async req => {
-    const text = value => (typeof value === 'string' && value ? value : undefined);
-    await leaderboard.join(await getData(), { githubToken: text(req.body.githubToken), nickname: text(req.body.nickname) });
-    return { ok: true };
-  }));
-  app.post('/api/leaderboard/leave', route(async () => {
-    await leaderboard.leave();
-    return { ok: true };
-  }));
-
-  // Serve static dashboard
+  // Serve static dashboard. It loads report.js too, which it only uses when published as an artifact.
   app.use(express.static(path.join(__dirname, 'public')));
+  app.get('/report.js', (req, res) => res.sendFile(path.join(__dirname, 'report.js')));
 
   return app;
 }

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Claude Spend</title>
+<meta name="claude:search" content="A dashboard of your own Claude Code token usage and estimated API-equivalent cost. Choose your .claude folder and the page reads its transcripts in the browser, then charts tokens per day and per model, lists your most expensive prompts and conversations, and gives tips. An opt-in leaderboard ranks colleagues by tokens or cost over the last 30 days.">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
@@ -627,7 +628,10 @@
   .lb-error { color: var(--rose); font-size: 13px; margin-top: 10px; }
   .sessions-table tbody tr.lb-static { cursor: default; }
   .sessions-table tbody tr.lb-me td { background: rgba(99,102,241,0.06); }
-  .lb-note { color: var(--text-tertiary); font-size: 12px; margin-top: 10px; line-height: 1.5; }
+  .lb-note { color: var(--text-secondary); font-size: 13px; line-height: 1.55; background: var(--white); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 14px 18px; margin-bottom: 20px; }
+  .lb-note strong { color: var(--text); }
+  .lb-note ul { margin: 6px 0 0 18px; }
+  .lb-note li { margin-bottom: 4px; }
 
   /* Hero / value prop */
   .hero-section {
@@ -685,6 +689,15 @@
   .btn-download:hover { box-shadow: 0 4px 16px rgba(99,102,241,0.4); transform: translateY(-1px); }
   .btn-cancel { background: var(--white); border: 1px solid var(--border); color: var(--text-secondary); }
   .btn-cancel:hover { border-color: var(--border-strong); }
+
+  /* Folder picker (artifact only) */
+  .picker { max-width: 560px; margin: 0 auto; padding: 24px; text-align: center; position: relative; z-index: 1; }
+  .picker p { color: var(--text-secondary); font-size: 15px; line-height: 1.6; }
+  .picker kbd, .picker code { font-family: var(--mono); font-size: 13px; background: var(--white); border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 5px; }
+  .picker .btn-download { display: inline-block; padding: 12px 28px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .picker .btn-download:focus-within { outline: 2px solid var(--indigo); outline-offset: 3px; }
+  .picker ol { display: inline-block; text-align: left; margin: 12px 0 0; padding-left: 22px; color: var(--text-secondary); font-size: 15px; line-height: 1.7; }
+  .picker .picker-note { font-size: 13px; color: var(--text-tertiary); }
 </style>
 </head>
 <body>
@@ -694,11 +707,27 @@
   <div class="loading-text">Reading your Claude Code sessions...</div>
 </div>
 
+<!-- Artifact only: the page cannot read ~/.claude by itself, so the person picks the folder. -->
+<div id="picker" class="loading" style="display:none">
+  <div class="picker">
+    <h2 class="hero-title">See where your Claude Code tokens go</h2>
+    <p>Choose your Claude Code folder, <code>.claude</code>, in your home folder:</p>
+    <ol>
+      <li>Click <strong>Choose folder</strong>.</li>
+      <li>On a Mac, press <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd>, type <code>~/.claude</code> and press <kbd>Return</kbd>. On Windows, paste <code>%USERPROFILE%\.claude</code> into the address bar and press <kbd>Enter</kbd>.</li>
+      <li>Click <strong>Upload</strong> or <strong>Select</strong>.</li>
+    </ol>
+    <p style="margin:24px 0"><label class="btn-download">Choose folder<input type="file" id="folderInput" webkitdirectory multiple style="position:absolute;opacity:0;width:1px;height:1px"></label></p>
+    <p class="picker-note">Your files are read in this browser tab and are never uploaded. Your browser may still ask whether to "upload" them, which is how it asks to give a page access to a folder.</p>
+    <p id="pickerStatus" class="loading-text" role="status"></p>
+  </div>
+</div>
+
 <div id="app" class="container" style="display:none">
 
   <!-- Privacy notice -->
-  <div class="privacy-notice animate">
-    &#128274; All data stays on your machine. Nothing is sent anywhere unless you join the leaderboard.
+  <div class="privacy-notice animate" id="privacyNotice">
+    &#128274; All data stays on your machine. Nothing is sent anywhere.
   </div>
 
   <!-- Warnings banner -->
@@ -725,7 +754,7 @@
     </div>
   </div>
 
-  <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist" id="tabs">
     <button class="refresh-btn tab-btn" role="tab" id="tabUsage" aria-selected="true" onclick="showTab('usage')">My usage</button>
     <button class="refresh-btn tab-btn" role="tab" id="tabLeaderboard" aria-selected="false" onclick="showTab('leaderboard')">Leaderboard</button>
   </div>
@@ -899,6 +928,18 @@
       <div class="section-title">Leaderboard</div>
     </div>
     <div id="lbJoin" class="sessions-card lb-panel"></div>
+    <div class="lb-note">
+      <strong>What the leaderboard counts, and what it misses</strong>
+      <ul>
+        <li>Only Claude Code usage saved on one computer: the one whose <code>.claude</code> folder was read. Usage on your other computers is not added.</li>
+        <li>If you join from two computers, your entry shows the totals from whichever one sent them last. They are not added together.</li>
+        <li>Chats on claude.ai or in the Claude apps, Claude Code sessions that ran in the cloud (such as Claude Code on the web), and direct API use are not counted.</li>
+        <li>Only the last 30 days. Claude Code deletes transcripts after 30 days by default, so anything deleted or cleaned up sooner is missing.</li>
+        <li>Your totals are updated only when you open the dashboard and this tab. Entries not updated in the last 30 days are hidden.</li>
+        <li>Cost is an estimate at Anthropic's API prices. Subscription plans bill differently, so it is not what anyone paid.</li>
+        <li>Totals are worked out on each person's computer and sent by them, so treat them as self-reported.</li>
+      </ul>
+    </div>
     <div class="lb-row" style="margin-bottom:12px">
       <div class="lb-row" role="group" aria-label="Rank by">
         <button class="refresh-btn tab-btn" id="lbMetric-tokens" aria-pressed="true" onclick="setLeaderboardMetric('tokens')">Tokens</button>
@@ -919,11 +960,10 @@
         <tbody id="lbBody"></tbody>
       </table>
     </div>
-    <div class="lb-note">Totals cover the last 30 days, because Claude Code deletes older logs by default. They are worked out on each person's machine and sent by them, so treat them as self-reported. Entries not updated in the last 30 days are hidden.</div>
   </div>
 
   <div class="footer">
-    <div style="margin-bottom: 8px; color: var(--text-secondary); font-size: 13px;">This tool runs locally -- no analytics, no tracking. Nothing leaves your machine unless you join the leaderboard. If you find it useful (or not), I'd love to hear from you at <a href="mailto:writetoaniketparihar@gmail.com">writetoaniketparihar@gmail.com</a></div>
+    <div style="margin-bottom: 8px; color: var(--text-secondary); font-size: 13px;" id="footerNote">This tool runs locally -- no analytics, no tracking. Nothing leaves your machine. If you find it useful (or not), I'd love to hear from you at <a href="mailto:writetoaniketparihar@gmail.com">writetoaniketparihar@gmail.com</a></div>
     Made with <a href="https://claude.ai/code" target="_blank">Claude Code</a> and &#10084; by <a href="https://www.linkedin.com/in/writetoaniketparihar/" target="_blank">Aniket</a>
   </div>
 </div>
@@ -940,7 +980,13 @@
   </div>
 </div>
 
+<script src="report.js"></script>
 <script>
+// The same page runs two ways: served by the CLI on 127.0.0.1 (it fetches /api/data), or as a claude.ai
+// artifact (it reads the folder the person picks, and keeps the leaderboard in the artifact's database).
+const ARTIFACT = !/^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+// An artifact capability (db, user, downloads), or null where claude.ai does not provide it.
+const capability = name => (window.claude ? claude.use(name) : Promise.resolve(null));
 let DATA = null;
 let currentSort = { key: 'total', dir: 'desc' };
 let searchQuery = '';
@@ -1012,6 +1058,7 @@ function formatDate(d) {
 }
 
 async function fetchData() {
+  if (ARTIFACT) return showPicker();
   try {
     const res = await fetch('/api/data');
     const json = await res.json();
@@ -1025,7 +1072,6 @@ async function fetchData() {
     }
     DATA = json;
     render();
-    joinFromWebsiteSignIn();
   } catch (err) {
     showError('Failed to load data: ' + err.message);
   }
@@ -1060,7 +1106,57 @@ function renderWarnings() {
   banner.innerHTML = '<button class="warn-close" onclick="this.parentElement.classList.remove(\'visible\')">&times;</button>' +
     '<strong>Heads up:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w.message) + '</li>').join('') + '</ul>';
 }
+// ---- Artifact: read the folder the person picks ----
+function showPicker(message) {
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('picker').style.display = 'flex';
+  document.getElementById('pickerStatus').textContent = message || '';
+}
+
+// Like the CLI, skips blank and malformed lines.
+function parseJSONL(text) {
+  const entries = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try { entries.push(JSON.parse(line)); } catch {}
+  }
+  return entries;
+}
+
+// Accepts the .claude folder (history.jsonl and projects/ inside it) or the projects folder itself.
+async function readPickedFolder(fileList) {
+  showPicker('Looking for transcripts...');
+  const files = [];
+  let historyFile = null, done = 0;
+  for (const file of fileList) {
+    const parts = file.webkitRelativePath.split('/');
+    if (parts.length === 2 && parts[1] === 'history.jsonl') historyFile = file;
+    const i = parts[0] === 'projects' ? 0 : parts[1] === 'projects' ? 1 : -1;
+    const info = i === -1 ? null : ClaudeSpendReport.sessionFile(parts.slice(i + 1));
+    if (info) files.push({ ...info, path: parts.slice(i + 2).join('/'), read: async () => {
+      showPicker('Reading file ' + (++done) + ' of ' + files.length + '...');
+      return parseJSONL(await file.text());
+    } });
+  }
+  if (files.length === 0) return showPicker('No Claude Code transcripts found there. Choose the .claude folder in your home folder.');
+  try {
+    const history = historyFile ? parseJSONL(await historyFile.text()) : [];
+    DATA = await ClaudeSpendReport.buildReport(files, history);
+  } catch (err) {
+    return showPicker('Could not read that folder: ' + err.message);
+  }
+  document.getElementById('picker').style.display = 'none';
+  render();
+}
+
 async function refreshData() {
+  if (ARTIFACT) {
+    // Browsers keep a snapshot of the picked files, so new usage needs the folder picked again.
+    const input = document.getElementById('folderInput');
+    input.value = '';
+    return input.click();
+  }
   document.getElementById('loading').style.display = 'flex';
   document.getElementById('app').style.display = 'none';
   const errEl = document.getElementById('error-display');
@@ -1780,31 +1876,14 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
   if (line) ctx.fillText(line, x, y);
 }
 
-// ---- Leaderboard ----
+// ---- Leaderboard (artifact only) ----
+// One document per person at entries/<their claude.ai user id>, holding only their two 30-day totals.
+// Names come from claude.ai when the board is drawn, so there is no separate sign-in.
+// The artifact's rules let everyone read the board and each person write only their own entry.
 let LB = null;
 let lbMetric = 'tokens';
-
-// The website opens the dashboard with the identity the user signed in with: #gh=<token> or #nickname=<name>.
-// Signing in there is how people join, so the dashboard joins once its data has loaded. The URL is cleaned right away.
-const websiteSignIn = (function readWebsiteSignIn() {
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  if (!fragment.has('gh') && !fragment.has('nickname')) return null;
-  history.replaceState(null, '', location.pathname);
-  return { githubToken: fragment.get('gh') || undefined, nickname: fragment.get('nickname') || undefined };
-})();
-
-async function joinFromWebsiteSignIn() {
-  if (!websiteSignIn) return;
-  const signIn = { ...websiteSignIn };
-  Object.keys(websiteSignIn).forEach(k => delete websiteSignIn[k]); // only once, even after Refresh
-  if (!signIn.githubToken && !signIn.nickname) return;
-  try {
-    await leaderboardApi('/join', signIn);
-  } catch (err) {
-    DATA.warnings = [...(DATA.warnings || []), { message: 'You were not added to the leaderboard: ' + err.message }];
-    renderWarnings();
-  }
-}
+let lbDb = null, lbUser = null, lbMyId = null, lbCanWrite = null, lbStarted = false, lbSynced = false;
+const NO_WRITE_ACCESS = 'You can see this leaderboard but not join it. Ask the owner of this artifact to give you Contributor access.';
 
 function showTab(name) {
   const isBoard = name === 'leaderboard';
@@ -1815,25 +1894,55 @@ function showTab(name) {
   if (isBoard) loadLeaderboard();
 }
 
-async function leaderboardApi(path, body) {
-  const options = body === undefined ? undefined
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const res = await fetch('/api/leaderboard' + path, options);
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.error) throw new Error(json.error || 'Request failed (' + res.status + ')');
-  return json;
-}
-
 async function loadLeaderboard() {
-  document.getElementById('lbJoin').innerHTML = '<p>Loading the leaderboard...</p>';
-  try {
-    LB = await leaderboardApi('');
-  } catch (err) {
-    LB = null;
-    document.getElementById('lbJoin').innerHTML = '<p class="lb-error">' + escapeHtml(err.message) + '</p>';
+  if (lbStarted) return LB && renderLeaderboard();
+  lbStarted = true;
+  const join = document.getElementById('lbJoin');
+  join.innerHTML = '<p>Loading the leaderboard...</p>';
+  [lbDb, lbUser] = await Promise.all([capability('db'), capability('user')]);
+  lbMyId = lbUser && await lbUser.id();
+  if (!lbDb || !lbMyId) {
+    join.innerHTML = '<p>Sign in to claude.ai to see the leaderboard.</p>';
     return;
   }
-  renderLeaderboard();
+  lbCanWrite = await lbUser.can('data.write');
+  const timer = setTimeout(() => { if (!LB) join.innerHTML = '<p class="lb-error">The leaderboard cannot be reached yet.</p>'; }, 10000);
+  lbDb.collection('entries').onSnapshot(async snap => {
+    if (!snap.metadata.fromCache) clearTimeout(timer);
+    const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const names = await lbUser.profiles(docs.map(d => d.id));
+    const mine = docs.find(d => d.id === lbMyId);
+    LB = {
+      me: mine ? { id: lbMyId, name: names[lbMyId].name || 'you' } : null,
+      // Entries are other people's input: coerce the numbers, and renderLeaderboard escapes the names.
+      entries: docs.map(d => ({ id: d.id, name: names[d.id].name || 'Someone', tokens30d: Number(d.tokens30d) || 0, cost30d: Number(d.cost30d) || 0, updatedAt: String(d.updatedAt || '') })),
+    };
+    renderLeaderboard();
+    // Keep your entry current: once per visit, re-send your totals if they changed.
+    if (mine && !lbSynced && !snap.metadata.fromCache) {
+      lbSynced = true;
+      const now = ClaudeSpendReport.scoresFrom(DATA);
+      if (now.tokens30d !== mine.tokens30d || now.cost30d !== mine.cost30d) {
+        saveMyEntry().catch(err => renderLeaderboard('Your totals were not updated: ' + (err?.message || err)));
+      }
+    }
+  }, err => {
+    clearTimeout(timer);
+    join.innerHTML = '<p class="lb-error">The leaderboard is unavailable (' + escapeHtml(err?.code || 'error') + ').</p>';
+  });
+}
+
+function saveMyEntry() {
+  return lbDb.collection('entries').doc(lbMyId).set({ ...ClaudeSpendReport.scoresFrom(DATA), updatedAt: new Date().toISOString() });
+}
+
+async function joinLeaderboard() {
+  try {
+    await saveMyEntry();
+    lbSynced = true;
+  } catch (err) {
+    renderLeaderboard(err?.code === 'invalid_argument' ? NO_WRITE_ACCESS : 'You were not added: ' + (err?.message || err));
+  }
 }
 
 function setLeaderboardMetric(metric) {
@@ -1845,22 +1954,15 @@ function setLeaderboardMetric(metric) {
 function renderLeaderboard(errorMessage) {
   const join = document.getElementById('lbJoin');
   const body = document.getElementById('lbBody');
-  if (!LB || !LB.configured) {
-    join.innerHTML = '<p>The leaderboard is not set up in this copy of claude-spend. See "Leaderboard" in the README.</p>';
-    body.innerHTML = '';
-    return;
-  }
-
   if (LB.me) {
     join.innerHTML = '<p>You are on the leaderboard as <strong>' + escapeHtml(LB.me.name) + '</strong>. '
-      + 'Your totals are sent again each time you open this tab. To switch names, sign in again on the website.</p>'
-      + '<div class="lb-row"><button class="refresh-btn" onclick="leaveLeaderboard()">Leave the leaderboard</button></div>'
-      + (LB.submitError ? '<div class="lb-error">Your totals were not updated: ' + escapeHtml(LB.submitError) + '</div>' : '');
+      + 'Your totals are updated each time you choose your folder and open this tab.</p>'
+      + '<div class="lb-row"><button class="refresh-btn" onclick="leaveLeaderboard(this)">Leave the leaderboard</button></div>';
   } else {
-    join.innerHTML = '<p>You are not on the leaderboard. To join, sign in with GitHub or a nickname on the claude-spend website. '
-      + 'Joining shares your name and two numbers: your tokens and estimated API cost for the last 30 days. '
-      + 'Prompts, projects and file names stay on your machine.</p>'
-      + '<div class="lb-row"><a class="refresh-btn" href="' + LB.siteUrl + '">Sign in to join</a></div>';
+    join.innerHTML = '<p>You are not on the leaderboard. Joining shares your claude.ai name and two numbers: '
+      + 'your tokens and estimated API cost for the last 30 days. Prompts, projects and file names stay in this tab.</p>'
+      + (lbCanWrite === false ? '<p>' + escapeHtml(NO_WRITE_ACCESS) + '</p>'
+        : '<div class="lb-row"><button class="refresh-btn" onclick="joinLeaderboard()">Join the leaderboard</button></div>');
   }
   if (errorMessage) join.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
 
@@ -1876,27 +1978,27 @@ function renderLeaderboard(errorMessage) {
   }
   body.innerHTML = rows.map((e, i) => {
     const isMe = LB.me && e.id === LB.me.id;
-    const name = e.verified
-      ? '<a href="https://github.com/' + encodeURIComponent(e.name) + '" target="_blank" rel="noopener">' + escapeHtml(e.name) + '</a> '
-        + '<span class="model-badge" style="background:#F1F5F9;color:var(--text-secondary)">GitHub</span>'
-      : escapeHtml(e.name);
     const value = lbMetric === 'tokens' ? fmt(e[field]) : '$' + e[field].toFixed(2);
     return '<tr class="lb-static' + (isMe ? ' lb-me' : '') + '">'
       + '<td class="token-num" style="text-align:left">' + (i + 1) + '</td>'
-      + '<td>' + name + (isMe ? ' (you)' : '') + '</td>'
+      + '<td>' + escapeHtml(e.name) + (isMe ? ' (you)' : '') + '</td>'
       + '<td class="token-num">' + value + '</td>'
       + '<td class="token-num" style="color:var(--text-tertiary)">' + new Date(e.updatedAt).toLocaleDateString() + '</td>'
       + '</tr>';
   }).join('');
 }
 
-async function leaveLeaderboard() {
-  if (!confirm('Remove your entry from the leaderboard?')) return;
+// confirm() is refused in the artifact frame, so leaving asks for a second click instead.
+async function leaveLeaderboard(button) {
+  if (!button.dataset.confirm) {
+    button.dataset.confirm = '1';
+    button.textContent = 'Click again to remove your entry';
+    return;
+  }
   try {
-    await leaderboardApi('/leave', {});
-    await loadLeaderboard();
+    await lbDb.collection('entries').doc(lbMyId).delete(); // the board redraws from the database
   } catch (err) {
-    renderLeaderboard(err.message);
+    renderLeaderboard(err?.message || String(err));
   }
 }
 
@@ -1995,10 +2097,6 @@ async function generateShareCard() {
 
   // Branding footer
   const footerY = H - 50;
-  ctx.fillStyle = '#64748B';
-  ctx.font = '500 16px Inter, system-ui';
-  ctx.fillText('constellation-claude-spend.vercel.app', 60, footerY);
-
   ctx.fillStyle = '#475569';
   ctx.font = '500 14px Inter, system-ui';
   ctx.textAlign = 'right';
@@ -2009,8 +2107,24 @@ async function generateShareCard() {
   document.getElementById('shareOverlay').classList.add('open');
 }
 
-function downloadShareCard() {
+async function downloadShareCard() {
   const canvas = document.getElementById('shareCanvas');
+  if (ARTIFACT) {
+    // The artifact frame blocks downloads the page starts, so it asks claude.ai to save the file.
+    const button = document.querySelector('.btn-download');
+    const downloads = await capability('downloads');
+    if (!downloads) {
+      button.textContent = 'Right-click the image to save it';
+      return;
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    try {
+      await downloads.save({ filename: 'claude-spend-stats.png', data: blob });
+    } catch (err) {
+      if (err?.code !== 'declined') button.textContent = 'Could not save. Right-click the image instead';
+    }
+    return;
+  }
   const link = document.createElement('a');
   link.download = 'claude-spend-stats.png';
   link.href = canvas.toDataURL('image/png');
@@ -2021,6 +2135,13 @@ function closeShareCard() {
   document.getElementById('shareOverlay').classList.remove('open');
 }
 
+// The leaderboard lives in the artifact's database; the CLI dashboard has no leaderboard.
+if (!ARTIFACT) document.getElementById('tabs').style.display = 'none';
+if (ARTIFACT) {
+  document.getElementById('privacyNotice').textContent = '\u{1F512} Your files were read in this browser tab and never uploaded. Nothing is shared unless you join the leaderboard.';
+  document.getElementById('footerNote').textContent = 'Your Claude Code files are read in this browser tab and never uploaded. As with any shared artifact, its owner can see who opened it.';
+  document.getElementById('folderInput').addEventListener('change', e => { if (e.target.files.length) readPickedFolder(e.target.files); });
+}
 fetchData();
 window.addEventListener('resize', () => { if (DATA) { renderDailyChart(); renderModelChart(); } });
 </script>
