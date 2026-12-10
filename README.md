@@ -22,7 +22,7 @@ This is a fork of [claude-spend](https://github.com/writetoaniketparihar-collab/
 ## Install
 
 ```
-npx github:minhoeune/claude-spend
+npx -y github:minhoeune/claude-spend
 ```
 
 That's it. Opens a dashboard in your browser. (`npx claude-spend` runs the original package, without this fork's changes.)

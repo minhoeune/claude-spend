@@ -6,6 +6,10 @@
   "bin": {
     "claude-spend": "src/index.js"
   },
+  "files": [
+    "src/",
+    "!src/**/*.test.*"
+  ],
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test"
