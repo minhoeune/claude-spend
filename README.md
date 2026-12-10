@@ -45,9 +45,26 @@ claude-spend --no-open     # don't auto-open browser
 
 claude-spend reads `~/.claude/` by default. If you set `CLAUDE_CONFIG_DIR` for Claude Code, it reads that directory instead.
 
+## Leaderboard
+
+The Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default. Joining is opt-in. It sends a name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you open the tab. Leaving deletes your entry.
+
+Join with GitHub (the server confirms your login, so nobody else can use your name) or with a nickname (a key saved in `~/.claude-spend/` keeps the name yours).
+
+### Hosting your own leaderboard
+
+The leaderboard API is `api/leaderboard.mjs`, a Vercel Function that stores entries in Upstash Redis.
+
+1. Import this repository into Vercel.
+2. In the Vercel project, add **Upstash for Redis** from Storage (Marketplace) and connect it. This sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+3. For GitHub sign-in, create an OAuth app at https://github.com/settings/applications/new. Any homepage and callback URL works, for example your Vercel URL. Select **Enable Device Flow**. Set its Client ID as `GITHUB_CLIENT_ID` in the Vercel project, then redeploy. Without it, people can still join with a nickname.
+4. Set `LEADERBOARD_URL` in `src/leaderboard.js` to your deployment URL, for example `https://your-project.vercel.app`, and commit.
+
+To test against another deployment without editing the code, set `CLAUDE_SPEND_LEADERBOARD_URL`.
+
 ## Privacy
 
-All data stays local. claude-spend reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. No data is sent anywhere.
+All data stays local unless you join the leaderboard. claude-spend reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. If you join the leaderboard, it sends only your name and the two totals above.
 
 ## License
 

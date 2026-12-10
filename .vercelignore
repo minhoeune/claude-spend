@@ -1,0 +1,2 @@
+# Never upload local env files: this project serves the repo folder as static files.
+.env*
