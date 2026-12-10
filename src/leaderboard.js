@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 // The hosted leaderboard (README > Leaderboard). Point this at your own deployment if you host one.
-const LEADERBOARD_URL = process.env.CLAUDE_SPEND_LEADERBOARD_URL || 'https://claude-spend.vercel.app';
+const LEADERBOARD_URL = process.env.CLAUDE_SPEND_LEADERBOARD_URL || 'https://constellation-claude-spend.vercel.app';
 const CREDS_PATH = path.join(os.homedir(), '.claude-spend', 'leaderboard.json');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
