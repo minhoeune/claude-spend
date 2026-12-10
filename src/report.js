@@ -180,9 +180,6 @@ async function buildReport(files, history = []) {
 
   const ctx = { seen: new Set(), unpriced: {}, fastAtStandard: new Set() };
   const sessions = [];
-  const dailyMap = {};
-  const modelMap = {};
-  const allPrompts = []; // for "most expensive prompts" across all sessions
   // Main transcripts first, so a message repeated in a subagent file stays with the main thread.
   const byProject = new Map();
   const sorted = [...files].sort((a, b) => (a.project < b.project ? -1 : a.project > b.project ? 1 : 0)
@@ -216,116 +213,7 @@ async function buildReport(files, history = []) {
       if (queries.some(q => q.isSubagent)) {
         queries.sort((a, b) => String(a.assistantTimestamp).localeCompare(String(b.assistantTimestamp)));
       }
-
-      let inputTokens = 0, outputTokens = 0, cacheCreationTokens = 0, cacheReadTokens = 0, cost = 0;
-      for (const q of queries) {
-        inputTokens += q.inputTokens;
-        outputTokens += q.outputTokens;
-        cacheCreationTokens += q.cacheCreationTokens;
-        cacheReadTokens += q.cacheReadTokens;
-        cost += q.cost || 0;
-      }
-      const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
-      const date = localDate(firstTimestamp) || 'unknown';
-
-      // Primary model
-      const modelCounts = {};
-      for (const q of queries) {
-        modelCounts[q.model] = (modelCounts[q.model] || 0) + 1;
-      }
-      const primaryModel = Object.entries(modelCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown';
-
-      const firstPrompt = sessionFirstPrompt[sessionId]
-        || queries.find(q => q.userPrompt)?.userPrompt
-        || '(no prompt)';
-
-      // Collect per-prompt data for "most expensive prompts":
-      // each user prompt plus every query that follows it until the next prompt
-      let currentPrompt = null;
-      let promptInput = 0, promptOutput = 0, promptCacheCreation = 0, promptCacheRead = 0, promptCost = 0;
-      const flushPrompt = () => {
-        if (currentPrompt && (promptInput + promptOutput + promptCacheCreation + promptCacheRead) > 0) {
-          allPrompts.push({
-            prompt: currentPrompt.substring(0, 300),
-            inputTokens: promptInput,
-            outputTokens: promptOutput,
-            cacheCreationTokens: promptCacheCreation,
-            cacheReadTokens: promptCacheRead,
-            totalTokens: promptInput + promptOutput + promptCacheCreation + promptCacheRead,
-            cost: promptCost,
-            date,
-            sessionId,
-            model: primaryModel,
-          });
-        }
-      };
-      for (const q of queries) {
-        if (q.userPrompt) {
-          flushPrompt();
-          currentPrompt = q.userPrompt;
-          promptInput = 0;
-          promptOutput = 0;
-          promptCacheCreation = 0;
-          promptCacheRead = 0;
-          promptCost = 0;
-        }
-        promptInput += q.inputTokens;
-        promptOutput += q.outputTokens;
-        promptCacheCreation += q.cacheCreationTokens;
-        promptCacheRead += q.cacheReadTokens;
-        promptCost += q.cost || 0;
-      }
-      flushPrompt();
-
-      sessions.push({
-        sessionId,
-        project: projectDir,
-        date,
-        timestamp: firstTimestamp,
-        firstPrompt: firstPrompt.substring(0, 200),
-        model: primaryModel,
-        queryCount: queries.length,
-        queries,
-        inputTokens,
-        outputTokens,
-        cacheCreationTokens,
-        cacheReadTokens,
-        totalTokens,
-        cost,
-      });
-
-      // Daily: each query counts on the local day it ran, so sessions that cross midnight split correctly
-      for (const q of queries) {
-        const day = localDate(q.assistantTimestamp) || (date !== 'unknown' ? date : null);
-        if (!day) continue;
-        if (!dailyMap[day]) {
-          dailyMap[day] = { date: day, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, sessions: new Set(), queries: 0 };
-        }
-        const d = dailyMap[day];
-        d.inputTokens += q.inputTokens;
-        d.outputTokens += q.outputTokens;
-        d.cacheCreationTokens += q.cacheCreationTokens;
-        d.cacheReadTokens += q.cacheReadTokens;
-        d.totalTokens += q.totalTokens;
-        d.cost += q.cost || 0;
-        d.sessions.add(sessionId);
-        d.queries += 1;
-      }
-
-      // Model
-      for (const q of queries) {
-        if (q.model === '<synthetic>' || q.model === 'unknown') continue;
-        if (!modelMap[q.model]) {
-          modelMap[q.model] = { model: q.model, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, queryCount: 0 };
-        }
-        modelMap[q.model].inputTokens += q.inputTokens;
-        modelMap[q.model].outputTokens += q.outputTokens;
-        modelMap[q.model].cacheCreationTokens += q.cacheCreationTokens;
-        modelMap[q.model].cacheReadTokens += q.cacheReadTokens;
-        modelMap[q.model].totalTokens += q.totalTokens;
-        modelMap[q.model].cost += q.cost || 0;
-        modelMap[q.model].queryCount += 1;
-      }
+      sessions.push({ sessionId, project: projectDir, timestamp: firstTimestamp, firstPrompt: sessionFirstPrompt[sessionId], queries });
     }
   }
 
@@ -343,6 +231,129 @@ async function buildReport(files, history = []) {
       message: 'Fast mode was used with ' + [...ctx.fastAtStandard].join(', ')
         + ', which has no known fast-mode price. Those requests are priced at standard rates, so their cost is understated.',
     });
+  }
+
+  return summarize(sessions, warnings);
+}
+
+// The report for a set of sessions, each { sessionId, project, timestamp, firstPrompt, queries }: totals,
+// per-day, per-model and per-project breakdowns, the most expensive prompts, and insights.
+function summarize(rawSessions, warnings = []) {
+  const sessions = [];
+  const dailyMap = {};
+  const modelMap = {};
+  const allPrompts = []; // for "most expensive prompts" across all sessions
+
+  for (const { sessionId, project: projectDir, timestamp: firstTimestamp, firstPrompt: knownPrompt, queries } of rawSessions) {
+    let inputTokens = 0, outputTokens = 0, cacheCreationTokens = 0, cacheReadTokens = 0, cost = 0;
+    for (const q of queries) {
+      inputTokens += q.inputTokens;
+      outputTokens += q.outputTokens;
+      cacheCreationTokens += q.cacheCreationTokens;
+      cacheReadTokens += q.cacheReadTokens;
+      cost += q.cost || 0;
+    }
+    const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
+    const date = localDate(firstTimestamp) || 'unknown';
+
+    // Primary model
+    const modelCounts = {};
+    for (const q of queries) {
+      modelCounts[q.model] = (modelCounts[q.model] || 0) + 1;
+    }
+    const primaryModel = Object.entries(modelCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown';
+
+    const firstPrompt = knownPrompt
+      || queries.find(q => q.userPrompt)?.userPrompt
+      || '(no prompt)';
+
+    // Collect per-prompt data for "most expensive prompts":
+    // each user prompt plus every query that follows it until the next prompt
+    let currentPrompt = null;
+    let promptInput = 0, promptOutput = 0, promptCacheCreation = 0, promptCacheRead = 0, promptCost = 0;
+    const flushPrompt = () => {
+      if (currentPrompt && (promptInput + promptOutput + promptCacheCreation + promptCacheRead) > 0) {
+        allPrompts.push({
+          prompt: currentPrompt.substring(0, 300),
+          inputTokens: promptInput,
+          outputTokens: promptOutput,
+          cacheCreationTokens: promptCacheCreation,
+          cacheReadTokens: promptCacheRead,
+          totalTokens: promptInput + promptOutput + promptCacheCreation + promptCacheRead,
+          cost: promptCost,
+          date,
+          sessionId,
+          model: primaryModel,
+        });
+      }
+    };
+    for (const q of queries) {
+      if (q.userPrompt) {
+        flushPrompt();
+        currentPrompt = q.userPrompt;
+        promptInput = 0;
+        promptOutput = 0;
+        promptCacheCreation = 0;
+        promptCacheRead = 0;
+        promptCost = 0;
+      }
+      promptInput += q.inputTokens;
+      promptOutput += q.outputTokens;
+      promptCacheCreation += q.cacheCreationTokens;
+      promptCacheRead += q.cacheReadTokens;
+      promptCost += q.cost || 0;
+    }
+    flushPrompt();
+
+    sessions.push({
+      sessionId,
+      project: projectDir,
+      date,
+      timestamp: firstTimestamp,
+      firstPrompt: firstPrompt.substring(0, 200),
+      model: primaryModel,
+      queryCount: queries.length,
+      queries,
+      inputTokens,
+      outputTokens,
+      cacheCreationTokens,
+      cacheReadTokens,
+      totalTokens,
+      cost,
+    });
+
+    // Daily: each query counts on the local day it ran, so sessions that cross midnight split correctly
+    for (const q of queries) {
+      const day = localDate(q.assistantTimestamp) || (date !== 'unknown' ? date : null);
+      if (!day) continue;
+      if (!dailyMap[day]) {
+        dailyMap[day] = { date: day, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, sessions: new Set(), queries: 0 };
+      }
+      const d = dailyMap[day];
+      d.inputTokens += q.inputTokens;
+      d.outputTokens += q.outputTokens;
+      d.cacheCreationTokens += q.cacheCreationTokens;
+      d.cacheReadTokens += q.cacheReadTokens;
+      d.totalTokens += q.totalTokens;
+      d.cost += q.cost || 0;
+      d.sessions.add(sessionId);
+      d.queries += 1;
+    }
+
+    // Model
+    for (const q of queries) {
+      if (q.model === '<synthetic>' || q.model === 'unknown') continue;
+      if (!modelMap[q.model]) {
+        modelMap[q.model] = { model: q.model, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, queryCount: 0 };
+      }
+      modelMap[q.model].inputTokens += q.inputTokens;
+      modelMap[q.model].outputTokens += q.outputTokens;
+      modelMap[q.model].cacheCreationTokens += q.cacheCreationTokens;
+      modelMap[q.model].cacheReadTokens += q.cacheReadTokens;
+      modelMap[q.model].totalTokens += q.totalTokens;
+      modelMap[q.model].cost += q.cost || 0;
+      modelMap[q.model].queryCount += 1;
+    }
   }
 
   sessions.sort((a, b) => b.totalTokens - a.totalTokens);
@@ -785,6 +796,16 @@ function scoresFrom(data, now = Date.now()) {
   return { tokens30d, cost30d: Math.round(cost30d * 100) / 100 };
 }
 
-const api = { buildReport, sessionFile, priceUsage, extractSessionData, scoresFrom };
+// The same report limited to the last `days` days: only responses since then count, and every total,
+// chart, top prompt and insight is worked out again from them.
+function lastDays(report, days, now = Date.now()) {
+  const since = now - days * DAY_MS;
+  const sessions = report.sessions
+    .map(s => ({ ...s, queries: s.queries.filter(q => Date.parse(q.assistantTimestamp) >= since) }))
+    .filter(s => s.queries.length > 0);
+  return summarize(sessions, report.warnings);
+}
+
+const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.ClaudeSpendReport = api;

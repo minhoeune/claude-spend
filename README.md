@@ -37,7 +37,7 @@ The artifact is published from `src/public/index.html` and `src/report.js`. Afte
 ## What it does
 
 - Reads your local Claude Code session files (nothing leaves your machine)
-- Shows token usage per conversation, per day, and per model
+- Shows token usage per conversation, per day, and per model, for all time or the last 30 days
 - Surfaces insights like which prompts cost the most and usage patterns
 - Estimates API-equivalent cost from Anthropic's published prices, including subagents, 5-minute and 1-hour cache writes, and fast mode. A model with no known price is flagged, not guessed. Subscription plans bill differently.
 
@@ -53,9 +53,9 @@ claude-spend reads `~/.claude/` by default. If you set `CLAUDE_CONFIG_DIR` for C
 
 ## Leaderboard
 
-The leaderboard is only in the artifact. Its Leaderboard tab ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default.
+The leaderboard is only in the artifact. It shows on the artifact's first page, before you choose a folder, and in the Leaderboard tab after. It ranks everyone who joins by tokens or estimated API cost over the last 30 days. There is no all-time view because Claude Code deletes transcripts after 30 days by default.
 
-It uses your claude.ai sign-in, so there is no separate account. Joining needs Contributor access to the artifact. It shares your claude.ai name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you choose your folder and open the Leaderboard tab. Leaving deletes your entry.
+It uses your claude.ai sign-in, so there is no separate account. To join, you need Contributor access to the artifact, and you must choose your folder first so the page has your totals. Joining shares your claude.ai name and two numbers (tokens and cost for the last 30 days) and nothing else. Your totals are sent again each time you choose your folder. Leaving deletes your entry.
 
 Each entry counts only the Claude Code transcripts on the computer that sent it. Usage on other computers, claude.ai chats, cloud sessions and direct API use are not included. If you join from two computers, the entry shows whichever one sent its totals last. The Leaderboard tab lists these limits.
 
