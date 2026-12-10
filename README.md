@@ -2,9 +2,9 @@
 
 See where your Claude Code tokens go. One command, zero setup.
 
-## Problem
+## Original project
 
- I've been using Claude Code every day for 3 months. I hit the usage limit almost daily, but had zero visibility into which prompts were eating my tokens. So I built claude-spend. One command, zero setup. 
+This is a fork of [claude-spend](https://github.com/writetoaniketparihar-collab/claude-spend) by Aniket Parihar. Credit for the original tool goes to Aniket. This fork adds fixes to token and cost accounting and an opt-in leaderboard.
 
 ## How does it look
 
@@ -22,10 +22,12 @@ See where your Claude Code tokens go. One command, zero setup.
 ## Install
 
 ```
-npx claude-spend
+npx github:minhoeune/claude-spend
 ```
 
-That's it. Opens a dashboard in your browser.
+That's it. Opens a dashboard in your browser. (`npx claude-spend` runs the original package, without this fork's changes.)
+
+Or sign in with GitHub at https://constellation-claude-spend.vercel.app. It shows the command and opens your dashboard once it is running.
 
 
 ## What it does
@@ -57,7 +59,7 @@ The leaderboard API is `api/leaderboard.mjs`, a Vercel Function that stores entr
 
 1. Import this repository into Vercel.
 2. In the Vercel project, add **Upstash for Redis** from Storage (Marketplace) and connect it. This sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
-3. For GitHub sign-in, create an OAuth app at https://github.com/settings/applications/new. Any homepage and callback URL works, for example your Vercel URL. Select **Enable Device Flow**. Set its Client ID as `GITHUB_CLIENT_ID` in the Vercel project, then redeploy. Without it, people can still join with a nickname.
+3. For GitHub sign-in, create an OAuth app at https://github.com/settings/applications/new. Use your Vercel URL as the homepage and callback URL, and select **Enable Device Flow**. Set its Client ID as `GITHUB_CLIENT_ID` in the Vercel project, then redeploy. No client secret is needed: the website and the dashboard both sign in with a code entered at github.com/login/device, relayed by `api/auth.mjs`. Without it, people can still join the leaderboard with a nickname from their dashboard.
 4. Set `LEADERBOARD_URL` in `src/leaderboard.js` to your deployment URL, for example `https://your-project.vercel.app`, and commit.
 
 To test against another deployment without editing the code, set `CLAUDE_SPEND_LEADERBOARD_URL`.

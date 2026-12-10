@@ -42,10 +42,10 @@ function scoresFrom(data, now = Date.now()) {
   return { tokens30d, cost30d: Math.round(cost30d * 100) / 100 };
 }
 
-async function hosted(method, body, creds) {
+async function hosted(method, body, creds, apiPath = '/api/leaderboard') {
   const headers = { 'content-type': 'application/json' };
   if (creds?.githubToken) headers.authorization = 'Bearer ' + creds.githubToken;
-  const res = await fetch(LEADERBOARD_URL + '/api/leaderboard', { method, headers, body: body && JSON.stringify(body) });
+  const res = await fetch(LEADERBOARD_URL + apiPath, { method, headers, body: body && JSON.stringify(body) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || 'The leaderboard server returned ' + res.status);
   return json;
@@ -70,38 +70,36 @@ async function leave() {
   clearCreds();
 }
 
-// GitHub device flow: the user enters a code at github.com/login/device. The token has no scopes,
-// so it can only read the public profile, which is all the server needs to confirm the login.
-let pendingDevice = null;
-
-async function githubPost(url, params) {
-  const res = await fetch(url, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(params) });
-  return res.json();
-}
+// GitHub device flow, relayed by the hosted /api/auth (shared with the website): the user enters a code at
+// github.com/login/device. The token has no scopes, so it can only read the public profile.
+let pendingDeviceCode = null;
 
 async function startGithub() {
-  const { githubClientId } = await hosted('GET');
-  if (!githubClientId) throw new Error('GitHub sign-in is not set up on this leaderboard. Join with a nickname instead.');
-  const r = await githubPost('https://github.com/login/device/code', { client_id: githubClientId, scope: '' });
-  if (!r.device_code) throw new Error(r.error_description || 'GitHub did not start the sign-in.');
-  pendingDevice = { clientId: githubClientId, deviceCode: r.device_code };
-  return { userCode: r.user_code, verificationUri: r.verification_uri, interval: r.interval };
+  const r = await hosted('POST', {}, null, '/api/auth');
+  pendingDeviceCode = r.deviceCode;
+  return { userCode: r.userCode, interval: r.interval };
 }
 
 async function pollGithub(data) {
-  if (!pendingDevice) throw new Error('No GitHub sign-in is in progress.');
-  const r = await githubPost('https://github.com/login/oauth/access_token', {
-    client_id: pendingDevice.clientId,
-    device_code: pendingDevice.deviceCode,
-    grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-  });
-  if (r.error === 'authorization_pending' || r.error === 'slow_down') return { pending: true, interval: r.interval };
-  pendingDevice = null;
-  if (!r.access_token) throw new Error(r.error_description || 'GitHub sign-in failed.');
-  const creds = { githubToken: r.access_token };
+  if (!pendingDeviceCode) throw new Error('No GitHub sign-in is in progress.');
+  let r;
+  try {
+    r = await hosted('POST', { deviceCode: pendingDeviceCode }, null, '/api/auth');
+  } catch (err) {
+    pendingDeviceCode = null;
+    throw err;
+  }
+  if (r.pending) return { pending: true, interval: r.interval };
+  pendingDeviceCode = null;
+  await joinWithGithubToken(data, r.token);
+  return { done: true };
+}
+
+// Also used when the user signed in on the website, which hands its token to the dashboard.
+async function joinWithGithubToken(data, githubToken) {
+  const creds = { githubToken };
   const entry = await submit(data, creds);
   writeCreds({ ...creds, id: entry.id, name: entry.name });
-  return { done: true };
 }
 
 // Re-sends the user's totals (so the board stays current), then returns the board.
@@ -126,4 +124,4 @@ async function board(data) {
   };
 }
 
-module.exports = { board, joinWithNickname, startGithub, pollGithub, leave, scoresFrom };
+module.exports = { board, joinWithNickname, joinWithGithubToken, startGithub, pollGithub, leave, scoresFrom };

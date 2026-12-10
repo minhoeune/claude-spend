@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Spend</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #F8F9FC; --white: #FFFFFF; --text: #0F172A; --text-secondary: #475569; --text-tertiary: #94A3B8;
+    --border: rgba(0,0,0,0.08); --indigo: #6366F1; --rose: #F43F5E;
+    --gradient-main: linear-gradient(135deg, #6366F1, #8B5CF6, #A855F7);
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+  }
+  body {
+    font-family: var(--font); color: var(--text); line-height: 1.6; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: radial-gradient(circle at 15% 0%, #EEF0FF, transparent 45%),
+                radial-gradient(circle at 85% 100%, #F0FDFA, transparent 45%), var(--bg);
+  }
+  .card {
+    width: 100%; max-width: 460px; padding: 40px; text-align: center;
+    background: var(--white); border: 1px solid var(--border); border-radius: 20px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.08);
+  }
+  .logo {
+    width: 48px; height: 48px; border-radius: 14px; margin-bottom: 16px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--gradient-main); box-shadow: 0 4px 12px rgba(99,102,241,0.3);
+  }
+  .logo svg { width: 26px; height: 26px; }
+  h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; }
+  .sub { color: var(--text-secondary); margin: 6px 0 28px; }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+    padding: 12px 18px; border-radius: 12px; border: none; cursor: pointer; text-decoration: none;
+    font: 600 15px var(--font); background: var(--text); color: var(--white);
+  }
+  .btn:hover { background: #1E293B; }
+  .btn:focus-visible, .copy:focus-visible, .link:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+  .btn svg { width: 20px; height: 20px; }
+  .code { font: 700 28px var(--mono); letter-spacing: 4px; margin: 6px 0 14px; }
+  .btn-light { background: var(--white); color: var(--text); border: 1px solid var(--border); }
+  .btn-light:hover { background: #F8FAFC; }
+  .btn:disabled { opacity: 0.6; cursor: default; }
+  .user { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px; font-weight: 600; }
+  .user img { width: 32px; height: 32px; border-radius: 50%; }
+  .step { text-align: left; color: var(--text-secondary); font-size: 14px; margin-bottom: 10px; }
+  .cmd {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px;
+    background: #F1F5F9; border-radius: 10px; font: 13px var(--mono); text-align: left;
+  }
+  .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
+  .copy {
+    flex-shrink: 0; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--white); font: 600 12px var(--font);
+  }
+  .status { font-size: 13px; color: var(--text-secondary); margin-top: 14px; }
+  .error { color: var(--rose); font-size: 14px; margin-bottom: 16px; }
+  .note { font-size: 12px; color: var(--text-tertiary); margin-top: 20px; }
+  .link {
+    margin-top: 16px; background: none; border: none; cursor: pointer;
+    color: var(--text-tertiary); font: 500 13px var(--font); text-decoration: underline;
+  }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="logo" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+  </div>
+  <h1>Claude Spend</h1>
+  <p class="sub">See where your Claude Code tokens go, and how you rank.</p>
+  <div id="error" class="error" role="alert" hidden></div>
+
+  <section id="signedOut">
+    <button class="btn" id="signInBtn" type="button">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      Sign in with GitHub
+    </button>
+    <p class="note">Sign-in only reads your public GitHub profile. Your Claude Code logs stay on your computer.</p>
+  </section>
+
+  <section id="codeStep" hidden>
+    <p class="step">Enter this code on GitHub, then approve "claude-spend leaderboard":</p>
+    <div class="code" id="userCode"></div>
+    <a class="btn btn-light" href="https://github.com/login/device" target="_blank" rel="noopener">Open github.com/login/device</a>
+    <p class="status" aria-live="polite">Waiting for you to approve on GitHub...</p>
+  </section>
+
+  <section id="signedIn" hidden>
+    <div class="user"><img id="avatar" alt=""><span id="login"></span></div>
+    <p class="step">Your dashboard runs on your computer, so your prompts and logs never leave it. Start it with:</p>
+    <div class="cmd"><code id="cmd"></code><button class="copy" id="copyBtn" type="button">Copy</button></div>
+    <a class="btn" id="openBtn">Open my dashboard</a>
+    <p class="status" id="status" aria-live="polite"></p>
+    <button class="link" id="signOut" type="button">Sign out</button>
+  </section>
+</main>
+
+<script>
+const COMMAND = 'npx github:minhoeune/claude-spend --no-open';
+// ponytail: assumes the default port; anyone using --port opens their dashboard by hand.
+const LOCAL_URL = 'http://127.0.0.1:3456';
+const $ = id => document.getElementById(id);
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function showError(message) {
+  $('error').textContent = message;
+  $('error').hidden = !message;
+}
+
+async function authApi(body) {
+  const res = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.error) throw new Error(json.error || 'Sign-in failed (' + res.status + ')');
+  return json;
+}
+
+// GitHub device flow: show a code, the user enters it at github.com/login/device, and we poll until they approve.
+async function signIn() {
+  showError('');
+  $('signInBtn').disabled = true;
+  try {
+    const start = await authApi({});
+    $('userCode').textContent = start.userCode;
+    $('signedOut').hidden = true;
+    $('codeStep').hidden = false;
+    let interval = start.interval || 5;
+    for (;;) {
+      await sleep(interval * 1000);
+      const r = await authApi({ deviceCode: start.deviceCode });
+      if (r.token) {
+        sessionStorage.setItem('ghToken', r.token);
+        $('codeStep').hidden = true;
+        return showSignedIn(r.token, true);
+      }
+      if (r.interval) interval = r.interval;
+    }
+  } catch (err) {
+    showError(err.message);
+    $('codeStep').hidden = true;
+    $('signedOut').hidden = false;
+    $('signInBtn').disabled = false;
+  }
+}
+
+$('signInBtn').onclick = signIn;
+$('cmd').textContent = COMMAND;
+$('copyBtn').onclick = () => navigator.clipboard.writeText(COMMAND).then(() => { $('copyBtn').textContent = 'Copied'; });
+$('signOut').onclick = () => { sessionStorage.removeItem('ghToken'); location.reload(); };
+
+const savedToken = sessionStorage.getItem('ghToken');
+if (savedToken) showSignedIn(savedToken, false);
+
+async function showSignedIn(token, justSignedIn) {
+  const res = await fetch('https://api.github.com/user', { headers: { authorization: 'Bearer ' + token } }).catch(() => null);
+  if (!res || !res.ok) {
+    sessionStorage.removeItem('ghToken'); // expired or revoked: show sign-in again
+    return;
+  }
+  const user = await res.json();
+  $('avatar').src = user.avatar_url;
+  $('login').textContent = '@' + user.login;
+  $('signedOut').hidden = true;
+  $('signedIn').hidden = false;
+  // The dashboard reads the fragment to offer "Join as @you" on its leaderboard. Fragments are not sent to servers.
+  const dashboardUrl = LOCAL_URL + '/#' + new URLSearchParams({ gh: token, login: user.login });
+  $('openBtn').href = dashboardUrl;
+  waitForDashboard(dashboardUrl, justSignedIn);
+}
+
+// Opens the dashboard once claude-spend answers on this computer: right after sign-in, or as soon as it starts.
+// Some browsers ask before a website may reach this computer; if that is refused, the button still works.
+async function waitForDashboard(dashboardUrl, openWhenFound) {
+  for (;;) {
+    const running = await fetch(LOCAL_URL + '/', { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false);
+    if (running) {
+      if (openWhenFound) {
+        $('status').textContent = 'Opening your dashboard...';
+        location.href = dashboardUrl;
+      } else {
+        $('status').textContent = 'claude-spend is running on this computer.';
+      }
+      return;
+    }
+    openWhenFound = true;
+    $('status').textContent = 'Waiting for claude-spend to start. Run the command above.';
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+</script>
+</body>
+</html>

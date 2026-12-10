@@ -17,8 +17,8 @@ Options:
   --help, -h      Show this help message
 
 Examples:
-  npx claude-spend          Open dashboard in browser
-  claude-spend --port 8080  Use custom port
+  npx github:minhoeune/claude-spend   Open dashboard in browser
+  claude-spend --port 8080            Use custom port
 `);
   process.exit(0);
 }

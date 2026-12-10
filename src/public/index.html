@@ -1788,6 +1788,15 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
 let LB = null;
 let lbMetric = 'tokens';
 
+// The website hands over its GitHub sign-in as #gh=<token>&login=<name>. Keep it for this tab and clean the URL.
+(function readWebsiteSignIn() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  if (!fragment.has('gh')) return;
+  sessionStorage.setItem('ghToken', fragment.get('gh'));
+  sessionStorage.setItem('ghLogin', fragment.get('login') || '');
+  history.replaceState(null, '', location.pathname);
+})();
+
 function showTab(name) {
   const isBoard = name === 'leaderboard';
   document.getElementById('usageTab').style.display = isBoard ? 'none' : '';
@@ -1842,7 +1851,9 @@ function renderLeaderboard(errorMessage) {
     join.innerHTML = '<p>Joining shares a name and two numbers: your tokens and estimated API cost for the last 30 days. '
       + 'Prompts, projects and file names stay on your machine. You can leave at any time, which deletes your entry.</p>'
       + '<div class="lb-row">'
-      + (LB.githubAvailable ? '<button class="refresh-btn" onclick="joinWithGithub()">Join with GitHub</button><span style="color:var(--text-tertiary);font-size:13px">or</span>' : '')
+      + (sessionStorage.getItem('ghToken')
+        ? '<button class="refresh-btn" onclick="joinWithWebsiteSignIn()">Join as @' + escapeHtml(sessionStorage.getItem('ghLogin')) + '</button><span style="color:var(--text-tertiary);font-size:13px">or</span>'
+        : LB.githubAvailable ? '<button class="refresh-btn" onclick="joinWithGithub()">Join with GitHub</button><span style="color:var(--text-tertiary);font-size:13px">or</span>' : '')
       + '<input id="lbNickname" class="lb-input" placeholder="Nickname" maxlength="24" aria-label="Nickname">'
       + '<button class="refresh-btn" onclick="joinWithNickname()">Join with a nickname</button>'
       + '</div>';
@@ -1881,6 +1892,16 @@ async function joinWithNickname() {
     await leaderboardApi('/nickname', { nickname });
     await loadLeaderboard();
   } catch (err) {
+    renderLeaderboard(err.message);
+  }
+}
+
+async function joinWithWebsiteSignIn() {
+  try {
+    await leaderboardApi('/github/token', { token: sessionStorage.getItem('ghToken') });
+    await loadLeaderboard();
+  } catch (err) {
+    sessionStorage.removeItem('ghToken'); // fall back to the other ways to join
     renderLeaderboard(err.message);
   }
 }
@@ -2019,12 +2040,12 @@ async function generateShareCard() {
   const footerY = H - 50;
   ctx.fillStyle = '#64748B';
   ctx.font = '500 16px Inter, system-ui';
-  ctx.fillText('claudespend.live', 60, footerY);
+  ctx.fillText('constellation-claude-spend.vercel.app', 60, footerY);
 
   ctx.fillStyle = '#475569';
   ctx.font = '500 14px Inter, system-ui';
   ctx.textAlign = 'right';
-  ctx.fillText('npx claude-spend', W - 60, footerY);
+  ctx.fillText('npx github:minhoeune/claude-spend', W - 60, footerY);
   ctx.textAlign = 'left';
 
   // Show overlay

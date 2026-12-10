@@ -52,6 +52,10 @@ function createServer() {
   }));
   app.post('/api/leaderboard/github/start', route(() => leaderboard.startGithub()));
   app.post('/api/leaderboard/github/poll', route(async () => leaderboard.pollGithub(await getData())));
+  app.post('/api/leaderboard/github/token', route(async req => {
+    await leaderboard.joinWithGithubToken(await getData(), String(req.body.token || ''));
+    return { ok: true };
+  }));
   app.post('/api/leaderboard/leave', route(async () => {
     await leaderboard.leave();
     return { ok: true };
