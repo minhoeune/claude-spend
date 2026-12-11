@@ -699,7 +699,6 @@
   .team-table td { padding: 10px 16px; }
   .team-name { font-weight: 600; }
   .team-email { font-size: 12px; color: var(--text-tertiary); }
-  .team-tag { font-size: 11px; font-weight: 600; color: var(--text-secondary); background: #F1F5F9; border-radius: 6px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }
   .team-mix-cell { width: 34%; min-width: 160px; }
   .team-mix { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #F1F5F9; min-width: 3px; }
   .team-mix span { height: 100%; }
@@ -1035,6 +1034,7 @@
           <li>Net spend is the report's own figure. It shows only when someone's is above zero, because seats usually cover all usage.</li>
           <li>Each bar is as long as that person's tokens compared with the top person, split by product. Hover over a bar, or tab to it, to see that person's tokens for each product.</li>
           <li>Names are worked out from email addresses, so some may be spelled differently from how people write them.</li>
+          <li>Only current members are shown. People the report marks as no longer members are left out, and are not saved when the report is shared.</li>
           <li>Addresses with the same name before the @ on different domains, such as name@old-domain.com and name@new-domain.com, count as one person. Every address is listed under the name.</li>
         </ul>
       </details>
@@ -2239,7 +2239,8 @@ function renderTeam(errorMessage) {
   const color = i => TEAM_COLORS[i] || '#94A3B8';
   const key = lbMetric === 'tokens' ? 'tokens' : 'cost';
   const people = (Array.isArray(board.people) ? board.people : [])
-    .map(p => ({ emails: (Array.isArray(p.emails) ? p.emails : [p.email]).map(e => String(e || '')), former: p.former === true, tokens: Number(p.tokens) || 0, cost: Number(p.cost) || 0,
+    .filter(p => p.former !== true) // reports shared before former members were left out
+    .map(p => ({ emails: (Array.isArray(p.emails) ? p.emails : [p.email]).map(e => String(e || '')), tokens: Number(p.tokens) || 0, cost: Number(p.cost) || 0,
       spend: Number(p.spend) || 0, byProduct: p.byProduct && typeof p.byProduct === 'object' ? p.byProduct : {} }))
     .sort((a, b) => b[key] - a[key]);
   const productOf = (p, name) => Number(p.byProduct[name]) || 0;
@@ -2247,13 +2248,13 @@ function renderTeam(errorMessage) {
   const totalCost = people.reduce((sum, p) => sum + p.cost, 0);
   const productTotals = products.map(name => people.reduce((sum, p) => sum + productOf(p, name), 0));
   const share = n => (n > 0 && n / totalTokens < 0.005 ? '<1' : totalTokens > 0 ? Math.round(n / totalTokens * 100) : 0) + '%';
-  const former = people.filter(p => p.former).length;
+  const formerLeftOut = Number(board.formerLeftOut) || 0;
   const showSpend = people.some(p => p.spend > 0);
 
   period.innerHTML = periodLine(board);
   period.style.display = '';
   const cards = [
-    { label: 'People', value: fmtFull(people.length), sub: former ? former + ' no longer members' : 'All current members' },
+    { label: 'People', value: fmtFull(people.length), sub: formerLeftOut ? 'Current members only, ' + formerLeftOut + ' former left out' : 'Current members only' },
     { label: 'Tokens', value: fmt(totalTokens), sub: 'Across ' + products.length + ' product' + (products.length === 1 ? '' : 's') },
     { label: 'Est. API cost', value: money(totalCost), sub: 'At API prices, not your plan\'s bill' },
     { label: 'Top product', value: escapeHtml(products[0] || 'None'), sub: products[0] ? share(productTotals[0]) + ' of all tokens' : '', words: true },
@@ -2277,7 +2278,7 @@ function renderTeam(errorMessage) {
         + '<span>' + escapeHtml(x.name) + '</span><b>' + fmt(x.n) + '</b><em>' + pct(x.n) + '</em>').join('') + '</div></div>';
     return '<tr class="lb-static">'
       + '<td class="token-num" style="text-align:left;color:var(--text-tertiary)">' + (i + 1) + '</td>'
-      + '<td><div class="team-name">' + escapeHtml(nameFromEmail(p.emails[0])) + (p.former ? '<span class="team-tag">Former member</span>' : '') + '</div>'
+      + '<td><div class="team-name">' + escapeHtml(nameFromEmail(p.emails[0])) + '</div>'
       + '<div class="team-email">' + escapeHtml(p.emails.join(' · ')) + '</div></td>'
       + '<td class="token-num">' + fmt(p.tokens) + '</td>'
       + '<td class="token-num">' + money(p.cost) + '</td>'

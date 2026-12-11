@@ -835,10 +835,10 @@ function parseCsv(text) {
 }
 
 // Per-person totals from the spend report:
-// { products, unpricedModels, people: [{ emails, former, tokens, cost, spend, requests, byProduct }] }.
+// { products, unpricedModels, formerLeftOut, people: [{ emails, tokens, cost, spend, requests, byProduct }] }.
 // Addresses with the same name before the @ are one person, so a company's two domains (name@old.com and
-// name@new.com) combine; emails lists every address combined. former is true when the report marks all of
-// them as no longer members.
+// name@new.com) combine; emails lists every address combined. People the report marks as no longer members on
+// all their addresses are left out entirely; formerLeftOut counts them.
 // Columns are found by name, because the export's headers may change. spend is the report's net spend, which
 // is $0 when seats cover all usage; cost is the API-equivalent estimate from each model's tokens, priced like
 // the rest of this dashboard (cache writes at the 5-minute rate, since the report does not split them).
@@ -865,12 +865,25 @@ function teamBoardFromCsv(text) {
     throw new Error('This does not look like the spend report from claude.ai analytics. Its columns are: ' + header.join(', '));
   }
   const num = (row, i) => (i < 0 ? 0 : Number(String(row[i] ?? '').replace(/[$,\s]/g, '')) || 0);
+  const emailOf = row => String(row[c.email] ?? '').trim().toLowerCase();
+  const idOf = email => email.split('@')[0];
+
+  // Who is still a member: anyone with at least one address the report does not mark as former.
+  const everyone = new Set(), current = new Set();
+  for (const row of rows) {
+    const email = emailOf(row);
+    if (!email.includes('@')) continue;
+    everyone.add(idOf(email));
+    if (c.current < 0 || String(row[c.current]).trim().toLowerCase() !== 'false') current.add(idOf(email));
+  }
+
   const people = new Map();
   const productTokens = new Map();
   const unpriced = new Set();
   for (const row of rows) {
-    const email = String(row[c.email] ?? '').trim().toLowerCase();
+    const email = emailOf(row);
     if (!email.includes('@')) continue; // a totals row, org service usage, or a blank row
+    if (!current.has(idOf(email))) continue; // a former member
     const product = (c.product < 0 ? '' : String(row[c.product] ?? '').trim()) || 'Other';
     const prompt = num(row, c.prompt), output = num(row, c.completion);
     const cacheRead = num(row, c.cacheRead), cacheWrite = num(row, c.cacheWrite);
@@ -884,10 +897,9 @@ function teamBoardFromCsv(text) {
       server_tool_use: { web_search_requests: num(row, c.searches) },
     }, {}, false) : null;
     if (model && !priced && tokens > 0) unpriced.add(model);
-    const id = email.split('@')[0];
-    const p = people.get(id) || { emails: [], former: c.current >= 0, tokens: 0, cost: 0, spend: 0, requests: 0, byProduct: {} };
+    const id = idOf(email);
+    const p = people.get(id) || { emails: [], tokens: 0, cost: 0, spend: 0, requests: 0, byProduct: {} };
     if (!p.emails.includes(email)) p.emails.push(email);
-    if (c.current >= 0 && String(row[c.current]).trim().toLowerCase() !== 'false') p.former = false;
     p.tokens += tokens;
     p.cost += priced ? priced.cost : 0;
     p.spend += num(row, c.spend);
@@ -896,11 +908,12 @@ function teamBoardFromCsv(text) {
     people.set(id, p);
     productTokens.set(product, (productTokens.get(product) || 0) + tokens);
   }
-  if (people.size === 0) throw new Error('No rows with an email address were found in this file.');
+  if (everyone.size === 0) throw new Error('No rows with an email address were found in this file.');
   const cents = n => Math.round(n * 100) / 100;
   return {
     products: [...productTokens].sort((a, b) => b[1] - a[1]).map(([name]) => name),
     unpricedModels: [...unpriced],
+    formerLeftOut: everyone.size - current.size,
     people: [...people.values()].map(p => ({ ...p, cost: cents(p.cost), spend: cents(p.spend) })),
   };
 }

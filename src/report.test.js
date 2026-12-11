@@ -55,29 +55,32 @@ test('sums the admin spend report per person and product, with an API-equivalent
     'Ada@example.com,true,true,Claude Code,claude-opus-5-5,Opus,10,"3,000,000",1000000,1000000,1000000,1000000,10,$0',
     // Haiku 5.5 totals are priced at its standard rate ($0.10), not its long-prompt rate
     'ada@example.com,true,true,Chat,claude-haiku-5-5,Haiku,4,1000000,0,1000000,0,0,0,1.25',
-    'bob@example.com,true,false,Cowork,some-new-model,Other,1,50,50,50,0,0,0,0',
+    'bob@example.com,true,true,Cowork,some-new-model,Other,1,50,50,50,0,0,0,0',
     '(org service usage),false,false,Claude Tag,claude-opus-5-5,Opus,3,100,10,100,0,0,0,0',
   ].join('\n');
   const board = teamBoardFromCsv(csv);
   assert.deepStrictEqual(board.products, ['Claude Code', 'Chat', 'Cowork']);
   assert.deepStrictEqual(board.unpricedModels, ['some-new-model']);
+  assert.strictEqual(board.formerLeftOut, 0);
   assert.deepStrictEqual(board.people, [
-    { emails: ['ada@example.com'], former: false, tokens: 5000000, cost: 29.4, spend: 1.25, requests: 14, byProduct: { 'Claude Code': 4000000, Chat: 1000000 } },
-    { emails: ['bob@example.com'], former: true, tokens: 100, cost: 0, spend: 0, requests: 1, byProduct: { Cowork: 100 } },
+    { emails: ['ada@example.com'], tokens: 5000000, cost: 29.4, spend: 1.25, requests: 14, byProduct: { 'Claude Code': 4000000, Chat: 1000000 } },
+    { emails: ['bob@example.com'], tokens: 100, cost: 0, spend: 0, requests: 1, byProduct: { Cowork: 100 } },
   ]);
   assert.throws(() => teamBoardFromCsv('name,total\nada,1'), /columns are: name, total/);
 });
 
-test('combines the same name on different email domains into one person', () => {
+test('combines the same name on different email domains, and leaves out former members', () => {
   const csv = [
     'user_email,is_current_member,product,model,prompt_tokens,completion_tokens',
-    'nauman@example.com,false,Chat,claude-opus-5-5,100,0',
-    'nauman@example.org,true,Claude Code,claude-opus-5-5,50,0',
-    'cy@example.org,false,Chat,claude-opus-5-5,10,0',
+    'sam@example.com,false,Chat,claude-opus-5-5,100,0',
+    'sam@example.org,true,Claude Code,claude-opus-5-5,50,0', // still a member on one domain
+    'lee@example.org,false,Cowork,unknown-model,10,0', // a former member only: left out, with their product and model
   ].join('\n');
-  const people = teamBoardFromCsv(csv).people.map(p => ({ emails: p.emails, former: p.former, tokens: p.tokens }));
-  assert.deepStrictEqual(people, [
-    { emails: ['nauman@example.com', 'nauman@example.org'], former: false, tokens: 150 }, // still a member on one domain
-    { emails: ['cy@example.org'], former: true, tokens: 10 },
+  const board = teamBoardFromCsv(csv);
+  assert.deepStrictEqual(board.people.map(p => ({ emails: p.emails, tokens: p.tokens })), [
+    { emails: ['sam@example.com', 'sam@example.org'], tokens: 150 },
   ]);
+  assert.strictEqual(board.formerLeftOut, 1);
+  assert.deepStrictEqual(board.products, ['Chat', 'Claude Code']);
+  assert.deepStrictEqual(board.unpricedModels, []);
 });

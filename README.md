@@ -65,7 +65,7 @@ The artifact's Leaderboard area also has a Team usage section built from the spe
 
 Anyone can upload the CSV to preview it. The preview stays in their browser tab. The file has no dates, so sharing asks for the first and last day it covers, and the section shows that timeframe at the top. Only the artifact's owner and editors can share it, which saves each person's email, tokens, estimated API cost, net spend and per-product tokens in the artifact for everyone who can open it. They can replace or remove it later.
 
-Addresses with the same name before the @ on different domains count as one person, and the row lists every address. The page finds the report's columns by name: email, product, model, prompt, completion and cache tokens, web searches, requests and net spend. Net spend is $0 when seats cover all usage, so the section also estimates an API-equivalent cost from each model's tokens, priced like the rest of the dashboard. Cache writes are priced at the 5-minute rate because the report does not split them. If a file is rejected, the error lists the columns it found.
+People the report marks as no longer members are left out, and are not saved when the report is shared. Addresses with the same name before the @ on different domains count as one person, and the row lists every address. The page finds the report's columns by name: email, product, model, prompt, completion and cache tokens, web searches, requests and net spend. Net spend is $0 when seats cover all usage, so the section also estimates an API-equivalent cost from each model's tokens, priced like the rest of the dashboard. Cache writes are priced at the 5-minute rate because the report does not split them. If a file is rejected, the error lists the columns it found.
 
 ## Privacy
 
