@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildReport, lastDays, scoresFrom, sessionFile } = require('./report');
+const { buildReport, lastDays, scoresFrom, sessionFile, parseCsv, teamBoardFromCsv } = require('./report');
 
 test('leaderboard scores count only the last 30 days, with cost rounded to cents', () => {
   const at = Date.parse('2026-12-10T00:00:00Z');
@@ -42,4 +42,25 @@ test('the last-30-days view keeps only recent responses and recomputes the repor
   assert.strictEqual(recent.dailyUsage.length, 1);
   assert.deepStrictEqual(recent.topPrompts.map(p => p.prompt), ['new task']);
   assert.strictEqual(recent.totals.totalTokens, scoresFrom(report, now).tokens30d); // same window as the leaderboard
+});
+
+test('reads quoted CSV fields, doubled quotes and any line ending', () => {
+  assert.deepStrictEqual(parseCsv('﻿a,"b, c","say ""hi"""\r\n1,2,3\n\n'), [['a', 'b, c', 'say "hi"'], ['1', '2', '3']]);
+});
+
+test('sums the admin spend report per person and per product, skipping rows without an email', () => {
+  const csv = [
+    'Email,Account UUID,Product,Model,Model Family,Request Count,Prompt Tokens,Completion Tokens,Net Spend,Gross Spend',
+    'Ada@example.com,u1,Claude Code,claude-opus-5-5,opus,10,"1,000",500,$12.50,$15.00',
+    'ada@example.com,u1,Chat,claude-sonnet-5-5,sonnet,4,200,100,1.25,2',
+    'bob@example.com,u2,Cowork,claude-opus-5-5,opus,1,50,50,0.5,0.5',
+    'Total,,,,,15,1250,650,14.25,17.5',
+  ].join('\n');
+  const board = teamBoardFromCsv(csv);
+  assert.deepStrictEqual(board.products, ['Claude Code', 'Chat', 'Cowork']);
+  assert.deepStrictEqual(board.people, [
+    { email: 'ada@example.com', tokens: 1800, spend: 13.75, requests: 14, byProduct: { 'Claude Code': 1500, Chat: 300 } },
+    { email: 'bob@example.com', tokens: 100, spend: 0.5, requests: 1, byProduct: { Cowork: 100 } },
+  ]);
+  assert.throws(() => teamBoardFromCsv('name,total\nada,1'), /columns are: name, total/);
 });

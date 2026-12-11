@@ -59,11 +59,19 @@ It uses your claude.ai sign-in, so there is no separate account. To join, you ne
 
 Each entry counts only the Claude Code transcripts on the computer that sent it. Usage on other computers, claude.ai chats, cloud sessions and direct API use are not included. If you join from two computers, the entry shows whichever one sent its totals last. The Leaderboard tab lists these limits.
 
+### Team usage from claude.ai analytics
+
+The artifact's Leaderboard area also has a Team usage section built from the spend report that Team plan Owners can export in claude.ai (click your initials, then Analytics, then export the spend report under "How much is Claude costing?"). That report covers chats, Claude Code, Cowork and the Office add-ins for everyone on the plan, on every computer, which the opt-in leaderboard cannot.
+
+Anyone can upload the CSV to preview it. The preview stays in their browser tab. Only the artifact's owner and editors can share it, which saves each person's email, tokens, spend and per-product tokens in the artifact for everyone who can open it. They can replace or remove it later.
+
+The page finds the report's columns by name: email, product, prompt and completion tokens, requests and net spend. If a file is rejected, the error lists the columns it found.
+
 ## Privacy
 
 The `npx` version sends nothing anywhere. It reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only.
 
-The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above, under your claude.ai account. As with any shared artifact, its owner can see who opened it.
+The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above, under your claude.ai account. A shared team report saves each person's email, tokens and spend from the admin's spend report. As with any shared artifact, its owner can see who opened it.
 
 ## License
 
