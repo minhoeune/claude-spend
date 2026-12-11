@@ -2192,7 +2192,7 @@ function periodLine(board) {
     : 'Timeframe: <strong>not given yet</strong>';
 }
 
-// "Emmett Young" from "emmett.young@example.com". The email stays visible under it.
+// "Ada Lovelace" from "ada.lovelace@example.com". The email stays visible under it.
 function nameFromEmail(email) {
   return email.split('@')[0].split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || email;
 }
