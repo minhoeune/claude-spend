@@ -837,11 +837,12 @@ function parseCsv(text) {
 // Per-person totals from the spend report:
 // { products, unpricedModels, people: [{ emails, former, tokens, cost, spend, requests, byProduct }] }.
 // Addresses with the same name before the @ are one person, so a company's two domains (name@old.com and
-// name@new.com) combine; emails lists every address combined. former is true when the report marks all of
-// them as no longer members.
+// name@new.com) combine; emails lists every address combined. former is true when the report marks every one
+// of a person's addresses as no longer a member; the page leaves them out unless asked to include them.
 // Columns are found by name, because the export's headers may change. spend is the report's net spend, which
 // is $0 when seats cover all usage; cost is the API-equivalent estimate from each model's tokens, priced like
-// the rest of this dashboard (cache writes at the 5-minute rate, since the report does not split them).
+// the rest of this dashboard. Cache writes are priced at their 5-minute and 1-hour rates when the report splits
+// them, and at the 5-minute rate when it does not.
 function teamBoardFromCsv(text) {
   const [header = [], ...rows] = parseCsv(text);
   const names = header.map(h => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
@@ -856,7 +857,8 @@ function teamBoardFromCsv(text) {
     model: col(n => n === 'model'),
     uncached: col(n => /\buncached\b/.test(n)),
     cacheRead: col(n => /\bcache read\b/.test(n)),
-    cacheWrite: col(n => /\bcache (write|creation)\b/.test(n)),
+    cacheWrite: col(n => /\bcache (write|creation)\b/.test(n) && !/\b1h\b/.test(n)),
+    cacheWrite1h: col(n => /\bcache (write|creation)\b.*\b1h\b/.test(n)),
     searches: col(n => /\bweb search/.test(n)),
     current: col(n => /\bcurrent member\b/.test(n)),
   };
@@ -865,29 +867,33 @@ function teamBoardFromCsv(text) {
     throw new Error('This does not look like the spend report from claude.ai analytics. Its columns are: ' + header.join(', '));
   }
   const num = (row, i) => (i < 0 ? 0 : Number(String(row[i] ?? '').replace(/[$,\s]/g, '')) || 0);
+  const emailOf = row => String(row[c.email] ?? '').trim().toLowerCase();
+  const idOf = email => email.split('@')[0];
+
   const people = new Map();
   const productTokens = new Map();
   const unpriced = new Set();
   for (const row of rows) {
-    const email = String(row[c.email] ?? '').trim().toLowerCase();
+    const email = emailOf(row);
     if (!email.includes('@')) continue; // a totals row, org service usage, or a blank row
     const product = (c.product < 0 ? '' : String(row[c.product] ?? '').trim()) || 'Other';
     const prompt = num(row, c.prompt), output = num(row, c.completion);
-    const cacheRead = num(row, c.cacheRead), cacheWrite = num(row, c.cacheWrite);
+    const cacheRead = num(row, c.cacheRead), cacheWrite1h = num(row, c.cacheWrite1h), cacheWrite = num(row, c.cacheWrite) + cacheWrite1h;
     const tokens = prompt + output;
     const model = c.model < 0 ? '' : String(row[c.model] ?? '').trim();
     const priced = model ? priceUsage(model, {
       input_tokens: c.uncached < 0 ? prompt - cacheRead - cacheWrite : num(row, c.uncached),
       cache_read_input_tokens: cacheRead,
       cache_creation_input_tokens: cacheWrite,
+      cache_creation: { ephemeral_1h_input_tokens: cacheWrite1h },
       output_tokens: output,
       server_tool_use: { web_search_requests: num(row, c.searches) },
     }, {}, false) : null;
     if (model && !priced && tokens > 0) unpriced.add(model);
-    const id = email.split('@')[0];
+    const id = idOf(email);
     const p = people.get(id) || { emails: [], former: c.current >= 0, tokens: 0, cost: 0, spend: 0, requests: 0, byProduct: {} };
     if (!p.emails.includes(email)) p.emails.push(email);
-    if (c.current >= 0 && String(row[c.current]).trim().toLowerCase() !== 'false') p.former = false;
+    if (c.current >= 0 && String(row[c.current]).trim().toLowerCase() !== 'false') p.former = false; // a member on any address
     p.tokens += tokens;
     p.cost += priced ? priced.cost : 0;
     p.spend += num(row, c.spend);
@@ -905,6 +911,13 @@ function teamBoardFromCsv(text) {
   };
 }
 
-const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom, parseCsv, teamBoardFromCsv };
+// The dates claude.ai puts in the export's file name, such as spend-report-<id>-2026-09-12-to-2026-12-10.csv,
+// as { from, to }, or null when the name has none.
+function periodFromFileName(name) {
+  const m = /(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})/.exec(String(name));
+  return m && m[1] <= m[2] ? { from: m[1], to: m[2] } : null;
+}
+
+const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom, parseCsv, teamBoardFromCsv, periodFromFileName };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.ClaudeSpendReport = api;

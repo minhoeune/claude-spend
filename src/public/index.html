@@ -700,6 +700,10 @@
   .team-name { font-weight: 600; }
   .team-email { font-size: 12px; color: var(--text-tertiary); }
   .team-tag { font-size: 11px; font-weight: 600; color: var(--text-secondary); background: #F1F5F9; border-radius: 6px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }
+  .team-toggle { cursor: pointer; }
+  .team-toggle:hover { border-color: var(--border-strong); }
+  .team-toggle:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; }
+  .team-toggle[aria-pressed="true"] { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo); }
   .team-mix-cell { width: 34%; min-width: 160px; }
   .team-mix { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #F1F5F9; min-width: 3px; }
   .team-mix span { height: 100%; }
@@ -1030,11 +1034,12 @@
         <summary>About these numbers</summary>
         <ul>
           <li>They come from the spend report a Team plan Owner exports from claude.ai analytics. It covers chats, Claude Code, Cowork and the other Claude apps for everyone on the plan, on every computer.</li>
-          <li>The timeframe is the one entered by the person who shared the report. The file itself does not say.</li>
-          <li>Est. API cost prices each model's tokens at Anthropic's API rates, like the rest of this dashboard, so it is not what the plan bills. Cache writes are priced at the 5-minute rate, because the report does not split them.</li>
+          <li>The timeframe comes from the dates claude.ai puts in the export's file name. For a file without them, the person who shared it entered the dates.</li>
+          <li>Est. API cost prices each model's tokens at Anthropic's API rates, like the rest of this dashboard, so it is not what the plan bills. Cache writes are priced at their 5-minute and 1-hour rates when the report splits them, and at the 5-minute rate when it does not.</li>
           <li>Net spend is the report's own figure. It shows only when someone's is above zero, because seats usually cover all usage.</li>
           <li>Each bar is as long as that person's tokens compared with the top person, split by product. Hover over a bar, or tab to it, to see that person's tokens for each product.</li>
           <li>Names are worked out from email addresses, so some may be spelled differently from how people write them.</li>
+          <li>Current members are shown by default. Click the People tile to include people the report marks as no longer members, and again to hide them.</li>
           <li>Addresses with the same name before the @ on different domains, such as name@old-domain.com and name@new-domain.com, count as one person. Every address is listed under the name.</li>
         </ul>
       </details>
@@ -2123,7 +2128,7 @@ async function leaveLeaderboard(button) {
 // The admin's spend report CSV, read in this tab. It stays a preview that only the uploader sees until someone
 // who can edit the artifact shares it, with the timeframe it covers (the file does not say). Shared, it is saved at
 // team/board, which everyone who can open the artifact reads and only its owner and editors write.
-let teamStored = null, teamPreview = null, lbCanEdit = false, teamShowAll = false;
+let teamStored = null, teamPreview = null, lbCanEdit = false, teamShowAll = false, teamIncludeFormer = false;
 const TEAM_ROWS = 20;
 const TEAM_COLORS = ['#6366F1', '#14B8A6', '#F59E0B', '#F43F5E', '#84CC16', '#0EA5E9', '#A855F7', '#64748B'];
 
@@ -2136,7 +2141,9 @@ function watchTeamBoard() {
 
 async function readTeamFile(file) {
   try {
-    teamPreview = { ...ClaudeSpendReport.teamBoardFromCsv(await file.text()), fileName: file.name, period: { from: '', to: '' } };
+    // claude.ai names the export with its dates; otherwise the uploader enters them.
+    const period = ClaudeSpendReport.periodFromFileName(file.name) || { from: '', to: '' };
+    teamPreview = { ...ClaudeSpendReport.teamBoardFromCsv(await file.text()), fileName: file.name, period };
     renderTeam();
   } catch (err) {
     renderTeam(err.message);
@@ -2160,6 +2167,12 @@ async function shareTeamBoard() {
     renderTeam(err?.code === 'invalid_argument' ? 'Only the owner and editors of this artifact can share the report here.'
       : 'The report was not shared: ' + (err?.message || err));
   }
+}
+
+function toggleTeamFormer() {
+  teamIncludeFormer = !teamIncludeFormer;
+  renderTeam();
+  document.querySelector('#teamStats .team-toggle')?.focus(); // keep keyboard focus on the redrawn tile
 }
 
 function discardTeamPreview() {
@@ -2192,7 +2205,7 @@ function periodLine(board) {
     : 'Timeframe: <strong>not given yet</strong>';
 }
 
-// "Emmett Young" from "emmett.young@example.com". The email stays visible under it.
+// "Ada Lovelace" from "ada.lovelace@example.com". The email stays visible under it.
 function nameFromEmail(email) {
   return email.split('@')[0].split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || email;
 }
@@ -2238,37 +2251,47 @@ function renderTeam(errorMessage) {
   const products = (Array.isArray(board.products) ? board.products : []).map(String);
   const color = i => TEAM_COLORS[i] || '#94A3B8';
   const key = lbMetric === 'tokens' ? 'tokens' : 'cost';
-  const people = (Array.isArray(board.people) ? board.people : [])
-    .map(p => ({ emails: (Array.isArray(p.emails) ? p.emails : [p.email]).map(e => String(e || '')), former: p.former === true, tokens: Number(p.tokens) || 0, cost: Number(p.cost) || 0,
-      spend: Number(p.spend) || 0, byProduct: p.byProduct && typeof p.byProduct === 'object' ? p.byProduct : {} }))
-    .sort((a, b) => b[key] - a[key]);
+  const everyone = (Array.isArray(board.people) ? board.people : [])
+    .map(p => ({ emails: (Array.isArray(p.emails) ? p.emails : [p.email]).map(e => String(e || '')), former: p.former === true,
+      tokens: Number(p.tokens) || 0, cost: Number(p.cost) || 0, spend: Number(p.spend) || 0,
+      byProduct: p.byProduct && typeof p.byProduct === 'object' ? p.byProduct : {} }));
+  // Current members by default; clicking the People tile adds former members, and every total follows.
+  const formerCount = everyone.filter(p => p.former).length;
+  if (!formerCount) teamIncludeFormer = false;
+  const people = everyone.filter(p => teamIncludeFormer || !p.former).sort((a, b) => b[key] - a[key]);
   const productOf = (p, name) => Number(p.byProduct[name]) || 0;
   const totalTokens = people.reduce((sum, p) => sum + p.tokens, 0);
   const totalCost = people.reduce((sum, p) => sum + p.cost, 0);
-  const productTotals = products.map(name => people.reduce((sum, p) => sum + productOf(p, name), 0));
+  // Products used by the people shown, largest first. Each keeps the colour of its place in the report.
+  const productView = products.map((name, i) => ({ name, color: color(i), total: people.reduce((sum, p) => sum + productOf(p, name), 0) }))
+    .filter(x => x.total > 0).sort((a, b) => b.total - a.total);
   const share = n => (n > 0 && n / totalTokens < 0.005 ? '<1' : totalTokens > 0 ? Math.round(n / totalTokens * 100) : 0) + '%';
-  const former = people.filter(p => p.former).length;
   const showSpend = people.some(p => p.spend > 0);
 
   period.innerHTML = periodLine(board);
   period.style.display = '';
   const cards = [
-    { label: 'People', value: fmtFull(people.length), sub: former ? former + ' no longer members' : 'All current members' },
-    { label: 'Tokens', value: fmt(totalTokens), sub: 'Across ' + products.length + ' product' + (products.length === 1 ? '' : 's') },
+    { label: 'People', value: fmtFull(people.length), sub: teamIncludeFormer ? 'Including former members' : 'Current members',
+      toggle: formerCount > 0 },
+    { label: 'Tokens', value: fmt(totalTokens), sub: 'Across ' + productView.length + ' product' + (productView.length === 1 ? '' : 's') },
     { label: 'Est. API cost', value: money(totalCost), sub: 'At API prices, not your plan\'s bill' },
-    { label: 'Top product', value: escapeHtml(products[0] || 'None'), sub: products[0] ? share(productTotals[0]) + ' of all tokens' : '', words: true },
+    { label: 'Top product', value: escapeHtml(productView[0]?.name || 'None'), sub: productView[0] ? share(productView[0].total) + ' of all tokens' : '', words: true },
   ];
-  document.getElementById('teamStats').innerHTML = cards.map(c => '<div class="stat-card"><div class="stat-label">' + c.label + '</div>'
+  document.getElementById('teamStats').innerHTML = cards.map(c => (c.toggle
+      ? '<div class="stat-card team-toggle" role="button" tabindex="0" aria-pressed="' + teamIncludeFormer + '" title="' + (teamIncludeFormer ? 'Show current members only' : 'Include former members') + '"'
+        + ' onclick="toggleTeamFormer()" onkeydown="if (event.key === \'Enter\' || event.key === \' \') { event.preventDefault(); toggleTeamFormer(); }">'
+      : '<div class="stat-card">')
+    + '<div class="stat-label">' + c.label + '</div>'
     + '<div class="stat-value"' + (c.words ? ' style="font-size:26px;letter-spacing:-0.5px;line-height:34px"' : '') + '>' + c.value + '</div>'
     + '<div class="stat-sub">' + c.sub + '</div></div>').join('');
-  document.getElementById('teamLegend').innerHTML = products.map((name, i) => '<div class="legend-item"><div class="legend-dot" style="background:' + color(i) + '"></div>'
-    + escapeHtml(name) + ' ' + share(productTotals[i]) + '</div>').join('');
+  document.getElementById('teamLegend').innerHTML = productView.map(x => '<div class="legend-item"><div class="legend-dot" style="background:' + x.color + '"></div>'
+    + escapeHtml(x.name) + ' ' + share(x.total) + '</div>').join('');
 
   const top = Math.max(1, ...people.map(p => p.tokens));
   const shown = teamShowAll ? people : people.slice(0, TEAM_ROWS);
   document.querySelectorAll('.team-spend').forEach(th => { th.style.display = showSpend ? '' : 'none'; });
   document.getElementById('teamBody').innerHTML = shown.map((p, i) => {
-    const parts = products.map((name, j) => ({ name, n: productOf(p, name), color: color(j) })).filter(x => x.n > 0);
+    const parts = productView.map(x => ({ name: x.name, n: productOf(p, x.name), color: x.color })).filter(x => x.n > 0);
     const pct = n => (n / p.tokens < 0.005 ? '<1' : Math.round(n / p.tokens * 100)) + '%';
     const mix = parts.map(x => '<span style="width:' + (x.n / p.tokens * 100) + '%;background:' + x.color + '"></span>').join('');
     // Hovering over the bar, or tabbing to it, shows every product for this person.
