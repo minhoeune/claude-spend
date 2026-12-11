@@ -806,6 +806,74 @@ function lastDays(report, days, now = Date.now()) {
   return summarize(sessions, report.warnings);
 }
 
-const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom };
+// ---- Team spend report ----
+// claude.ai Team and Enterprise analytics export a spend report CSV: one row per person per product and model,
+// summed over the range the admin chose, with token counts and spend. It covers every product (chat, Claude
+// Code, Cowork, Office add-ins) on every computer, which transcripts on one computer cannot.
+
+// Rows of a CSV file as arrays of strings (RFC 4180 quoting, any line ending, optional byte order mark).
+function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  text = text.replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim()));
+}
+
+// Per-person totals from the spend report: { products, people: [{ email, tokens, spend, requests, byProduct }] }.
+// Columns are found by name, because the export's exact headers may change; spend is net spend.
+function teamBoardFromCsv(text) {
+  const [header = [], ...rows] = parseCsv(text);
+  const names = header.map(h => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+  const col = test => names.findIndex(test);
+  const c = {
+    email: col(n => /\bemail\b/.test(n)),
+    product: col(n => /\bproduct\b/.test(n)),
+    prompt: col(n => /\b(prompt|input)\b.*\btokens?\b/.test(n)),
+    completion: col(n => /\b(completion|output)\b.*\btokens?\b/.test(n)),
+    requests: col(n => /\brequests?\b/.test(n)),
+    spend: col(n => /\bnet\b.*\b(spend|cost)\b/.test(n)),
+  };
+  if (c.spend < 0) c.spend = col(n => /\b(spend|cost)\b/.test(n) && !/\bgross\b/.test(n));
+  if (c.email < 0 || (c.prompt < 0 && c.completion < 0)) {
+    throw new Error('This does not look like the spend report from claude.ai analytics. Its columns are: ' + header.join(', '));
+  }
+  const num = (row, i) => (i < 0 ? 0 : Number(String(row[i] ?? '').replace(/[$,\s]/g, '')) || 0);
+  const people = new Map();
+  const productTokens = new Map();
+  for (const row of rows) {
+    const email = String(row[c.email] ?? '').trim().toLowerCase();
+    if (!email.includes('@')) continue; // a totals row or a blank one
+    const product = (c.product < 0 ? '' : String(row[c.product] ?? '').trim()) || 'Other';
+    const tokens = num(row, c.prompt) + num(row, c.completion);
+    const p = people.get(email) || { email, tokens: 0, spend: 0, requests: 0, byProduct: {} };
+    p.tokens += tokens;
+    p.spend += num(row, c.spend);
+    p.requests += num(row, c.requests);
+    p.byProduct[product] = (p.byProduct[product] || 0) + tokens;
+    people.set(email, p);
+    productTokens.set(product, (productTokens.get(product) || 0) + tokens);
+  }
+  if (people.size === 0) throw new Error('No rows with an email address were found in this file.');
+  return {
+    products: [...productTokens].sort((a, b) => b[1] - a[1]).map(([name]) => name),
+    people: [...people.values()].map(p => ({ ...p, spend: Math.round(p.spend * 100) / 100 })),
+  };
+}
+
+const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom, parseCsv, teamBoardFromCsv };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.ClaudeSpendReport = api;

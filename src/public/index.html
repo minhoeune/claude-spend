@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Claude Spend</title>
-<meta name="claude:search" content="A dashboard of your own Claude Code token usage and estimated API-equivalent cost. Choose your .claude folder and the page reads its transcripts in the browser, then charts tokens per day and per model, lists your most expensive prompts and conversations, and gives tips. An opt-in leaderboard ranks colleagues by tokens or cost over the last 30 days.">
+<meta name="claude:search" content="A dashboard of your own Claude Code token usage and estimated API-equivalent cost. Choose your .claude folder and the page reads its transcripts in the browser, then charts tokens per day and per model, lists your most expensive prompts and conversations, and gives tips. An opt-in leaderboard ranks colleagues by tokens or cost over the last 30 days, and a team section shows per-person usage from an uploaded claude.ai analytics spend report.">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
@@ -969,6 +969,18 @@
         <tbody id="lbBody"></tbody>
       </table>
     </div>
+
+    <div class="section-header" style="margin-top:40px">
+      <div class="section-icon" style="background:linear-gradient(135deg,#E0F2FE,#BAE6FD)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#0284C7" stroke-width="2.5" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M15 14.5c3 0 6 1.8 6 5"/></svg>
+      </div>
+      <div class="section-title">Team usage from claude.ai analytics</div>
+    </div>
+    <div id="teamPanel" class="sessions-card lb-panel"></div>
+    <div id="teamTable" class="sessions-card" style="display:none;overflow-x:auto">
+      <table class="sessions-table"><thead id="teamHead"></thead><tbody id="teamBody"></tbody></table>
+    </div>
+    <input type="file" id="teamFile" accept=".csv,text/csv" hidden>
   </div>
 
   <div class="footer">
@@ -1937,9 +1949,12 @@ async function loadLeaderboard() {
   lbMyId = lbUser && await lbUser.id();
   if (!lbDb || !lbMyId) {
     join.innerHTML = '<p>Sign in to claude.ai to see the leaderboard.</p>';
+    document.getElementById('teamPanel').innerHTML = '<p>Sign in to claude.ai to see the team report.</p>';
     return;
   }
   lbCanWrite = await lbUser.can('data.write');
+  lbCanEdit = await lbUser.canEdit();
+  watchTeamBoard();
   const timer = setTimeout(() => { if (!LB) join.innerHTML = '<p class="lb-error">The leaderboard cannot be reached yet.</p>'; }, 10000);
   lbDb.collection('entries').onSnapshot(async snap => {
     if (!snap.metadata.fromCache) clearTimeout(timer);
@@ -1989,6 +2004,7 @@ function setLeaderboardMetric(metric) {
   lbMetric = metric;
   document.querySelectorAll('[id^="lbMetric-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'lbMetric-' + metric)));
   if (LB) renderLeaderboard();
+  renderTeam();
 }
 
 function renderLeaderboard(errorMessage) {
@@ -2041,6 +2057,104 @@ async function leaveLeaderboard(button) {
   } catch (err) {
     renderLeaderboard(err?.message || String(err));
   }
+}
+
+// ---- Team usage (artifact only) ----
+// The admin's spend report CSV, read in this tab. It stays a preview that only the uploader sees until someone
+// who can edit the artifact shares it. Shared, it is saved at team/board, which everyone who can open the
+// artifact reads and only its owner and editors write.
+let teamStored = null, teamPreview = null, lbCanEdit = false;
+const TEAM_SCOPE = 'It covers chats, Claude Code, Cowork and the Office add-ins for everyone on the Team plan, on every computer, '
+  + 'and is ranked by the choice above. The product columns split the tokens by product. Spend is the net spend the report gives, '
+  + 'which may count only usage beyond seat allowances.';
+
+function watchTeamBoard() {
+  lbDb.doc('team/board').onSnapshot(snap => {
+    teamStored = snap.exists ? snap.data() : null;
+    renderTeam();
+  }, err => renderTeam('The team report is unavailable (' + (err?.code || 'error') + ').'));
+}
+
+async function readTeamFile(file) {
+  try {
+    teamPreview = { ...ClaudeSpendReport.teamBoardFromCsv(await file.text()), fileName: file.name };
+    renderTeam();
+  } catch (err) {
+    renderTeam(err.message);
+  }
+}
+
+async function shareTeamBoard() {
+  try {
+    await lbDb.doc('team/board').set({ ...teamPreview, sharedAt: new Date().toISOString() });
+    teamPreview = null;
+    renderTeam();
+  } catch (err) {
+    renderTeam(err?.code === 'invalid_argument' ? 'Only the owner and editors of this artifact can share the report here.'
+      : 'The report was not shared: ' + (err?.message || err));
+  }
+}
+
+function discardTeamPreview() {
+  teamPreview = null;
+  renderTeam();
+}
+
+async function removeTeamBoard(button) {
+  if (!button.dataset.confirm) {
+    button.dataset.confirm = '1';
+    button.textContent = 'Click again to remove the report';
+    return;
+  }
+  try {
+    await lbDb.doc('team/board').delete(); // the section redraws from the database
+  } catch (err) {
+    renderTeam(err?.message || String(err));
+  }
+}
+
+function renderTeam(errorMessage) {
+  const panel = document.getElementById('teamPanel');
+  const upload = label => '<button class="refresh-btn" onclick="document.getElementById(\'teamFile\').click()">' + label + '</button>';
+  if (teamPreview) {
+    panel.innerHTML = '<p><strong>Preview of ' + escapeHtml(teamPreview.fileName) + '.</strong> Only you can see it. '
+      + 'Sharing it shows each person\'s email address, tokens and spend to everyone who can open this artifact.</p>'
+      + (lbCanEdit ? '' : '<p>Only the owner and editors of this artifact can share it here.</p>')
+      + '<div class="lb-row">' + (lbCanEdit ? '<button class="refresh-btn" onclick="shareTeamBoard()">Share with everyone</button>' : '')
+      + '<button class="refresh-btn" onclick="discardTeamPreview()">Discard</button></div>';
+  } else if (teamStored) {
+    panel.innerHTML = '<p>From <strong>' + escapeHtml(String(teamStored.fileName || 'the spend report')) + '</strong>, shared '
+      + escapeHtml(new Date(teamStored.sharedAt).toLocaleDateString()) + '. ' + TEAM_SCOPE + '</p>'
+      + (lbCanEdit ? '<div class="lb-row">' + upload('Upload a newer report') + '<button class="refresh-btn" onclick="removeTeamBoard(this)">Remove the report</button></div>' : '');
+  } else {
+    panel.innerHTML = '<p>No team report yet. ' + TEAM_SCOPE + '</p>'
+      + '<p>A Team plan Owner exports it in claude.ai: click your initials, then Analytics, then export the spend report under "How much is Claude costing?".</p>'
+      + '<div class="lb-row">' + upload('Upload spend report CSV') + '</div>';
+  }
+  if (errorMessage) panel.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
+
+  const board = teamPreview || teamStored;
+  const wrap = document.getElementById('teamTable');
+  if (!board) {
+    wrap.style.display = 'none';
+    return;
+  }
+  // A shared report is other people's input: coerce the numbers and escape the text.
+  const products = (Array.isArray(board.products) ? board.products : []).map(String);
+  const key = lbMetric === 'tokens' ? 'tokens' : 'spend';
+  const people = (Array.isArray(board.people) ? board.people : [])
+    .map(p => ({ email: String(p.email || ''), tokens: Number(p.tokens) || 0, spend: Number(p.spend) || 0, byProduct: p.byProduct || {} }))
+    .sort((a, b) => b[key] - a[key]);
+  document.getElementById('teamHead').innerHTML = '<tr><th>Rank</th><th>Person</th><th style="text-align:right">Tokens</th><th style="text-align:right">Spend</th>'
+    + products.map(name => '<th style="text-align:right">' + escapeHtml(name) + '</th>').join('') + '</tr>';
+  document.getElementById('teamBody').innerHTML = people.map((p, i) => '<tr class="lb-static">'
+    + '<td class="token-num" style="text-align:left">' + (i + 1) + '</td>'
+    + '<td>' + escapeHtml(p.email) + '</td>'
+    + '<td class="token-num">' + fmt(p.tokens) + '</td>'
+    + '<td class="token-num">$' + p.spend.toFixed(2) + '</td>'
+    + products.map(name => '<td class="token-num">' + fmt(Number(p.byProduct[name]) || 0) + '</td>').join('')
+    + '</tr>').join('');
+  wrap.style.display = '';
 }
 
 async function generateShareCard() {
@@ -2182,6 +2296,10 @@ if (ARTIFACT) {
   document.getElementById('privacyNotice').textContent = '\u{1F512} Your files were read in this browser tab and never uploaded. Nothing is shared unless you join the leaderboard.';
   document.getElementById('footerNote').textContent = 'Your Claude Code files are read in this browser tab and never uploaded. As with any shared artifact, its owner can see who opened it.';
   document.getElementById('folderInput').addEventListener('change', e => { if (e.target.files.length) readPickedFolder(e.target.files); });
+  document.getElementById('teamFile').addEventListener('change', e => {
+    if (e.target.files.length) readTeamFile(e.target.files[0]);
+    e.target.value = ''; // so choosing the same file again still reads it
+  });
 }
 fetchData();
 window.addEventListener('resize', () => { if (DATA) { renderDailyChart(); renderModelChart(); } });
