@@ -35,7 +35,8 @@ function priceKey(model) {
 
 // Returns { cost, uncachedCost } in dollars, or null when the model has no known price.
 // uncachedCost is what the same request would cost if every prompt token were billed as plain input.
-function priceUsage(model, usage, notes = {}) {
+// perRequest is false for totals over many requests, where long-prompt rates cannot be told apart.
+function priceUsage(model, usage, notes = {}, perRequest = true) {
   const key = priceKey(model);
   if (!key) return null;
   const input = usage.input_tokens || 0;
@@ -46,7 +47,7 @@ function priceUsage(model, usage, notes = {}) {
 
   let [inPrice, outPrice, readPrice] = MODEL_PRICES[key];
   const long = LONG_PROMPT_PRICES[key];
-  if (long && prompt > long.over) [inPrice, outPrice, readPrice] = long.prices;
+  if (long && perRequest && prompt > long.over) [inPrice, outPrice, readPrice] = long.prices;
   if (usage.speed === 'fast') {
     const fast = FAST_PRICES[key];
     if (fast) {
@@ -833,8 +834,14 @@ function parseCsv(text) {
   return rows.filter(r => r.some(v => v.trim()));
 }
 
-// Per-person totals from the spend report: { products, people: [{ email, tokens, spend, requests, byProduct }] }.
-// Columns are found by name, because the export's exact headers may change; spend is net spend.
+// Per-person totals from the spend report:
+// { products, unpricedModels, people: [{ emails, former, tokens, cost, spend, requests, byProduct }] }.
+// Addresses with the same name before the @ are one person, so a company's two domains (name@old.com and
+// name@new.com) combine; emails lists every address combined. former is true when the report marks all of
+// them as no longer members.
+// Columns are found by name, because the export's headers may change. spend is the report's net spend, which
+// is $0 when seats cover all usage; cost is the API-equivalent estimate from each model's tokens, priced like
+// the rest of this dashboard (cache writes at the 5-minute rate, since the report does not split them).
 function teamBoardFromCsv(text) {
   const [header = [], ...rows] = parseCsv(text);
   const names = header.map(h => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
@@ -846,6 +853,12 @@ function teamBoardFromCsv(text) {
     completion: col(n => /\b(completion|output)\b.*\btokens?\b/.test(n)),
     requests: col(n => /\brequests?\b/.test(n)),
     spend: col(n => /\bnet\b.*\b(spend|cost)\b/.test(n)),
+    model: col(n => n === 'model'),
+    uncached: col(n => /\buncached\b/.test(n)),
+    cacheRead: col(n => /\bcache read\b/.test(n)),
+    cacheWrite: col(n => /\bcache (write|creation)\b/.test(n)),
+    searches: col(n => /\bweb search/.test(n)),
+    current: col(n => /\bcurrent member\b/.test(n)),
   };
   if (c.spend < 0) c.spend = col(n => /\b(spend|cost)\b/.test(n) && !/\bgross\b/.test(n));
   if (c.email < 0 || (c.prompt < 0 && c.completion < 0)) {
@@ -854,23 +867,41 @@ function teamBoardFromCsv(text) {
   const num = (row, i) => (i < 0 ? 0 : Number(String(row[i] ?? '').replace(/[$,\s]/g, '')) || 0);
   const people = new Map();
   const productTokens = new Map();
+  const unpriced = new Set();
   for (const row of rows) {
     const email = String(row[c.email] ?? '').trim().toLowerCase();
-    if (!email.includes('@')) continue; // a totals row or a blank one
+    if (!email.includes('@')) continue; // a totals row, org service usage, or a blank row
     const product = (c.product < 0 ? '' : String(row[c.product] ?? '').trim()) || 'Other';
-    const tokens = num(row, c.prompt) + num(row, c.completion);
-    const p = people.get(email) || { email, tokens: 0, spend: 0, requests: 0, byProduct: {} };
+    const prompt = num(row, c.prompt), output = num(row, c.completion);
+    const cacheRead = num(row, c.cacheRead), cacheWrite = num(row, c.cacheWrite);
+    const tokens = prompt + output;
+    const model = c.model < 0 ? '' : String(row[c.model] ?? '').trim();
+    const priced = model ? priceUsage(model, {
+      input_tokens: c.uncached < 0 ? prompt - cacheRead - cacheWrite : num(row, c.uncached),
+      cache_read_input_tokens: cacheRead,
+      cache_creation_input_tokens: cacheWrite,
+      output_tokens: output,
+      server_tool_use: { web_search_requests: num(row, c.searches) },
+    }, {}, false) : null;
+    if (model && !priced && tokens > 0) unpriced.add(model);
+    const id = email.split('@')[0];
+    const p = people.get(id) || { emails: [], former: c.current >= 0, tokens: 0, cost: 0, spend: 0, requests: 0, byProduct: {} };
+    if (!p.emails.includes(email)) p.emails.push(email);
+    if (c.current >= 0 && String(row[c.current]).trim().toLowerCase() !== 'false') p.former = false;
     p.tokens += tokens;
+    p.cost += priced ? priced.cost : 0;
     p.spend += num(row, c.spend);
     p.requests += num(row, c.requests);
     p.byProduct[product] = (p.byProduct[product] || 0) + tokens;
-    people.set(email, p);
+    people.set(id, p);
     productTokens.set(product, (productTokens.get(product) || 0) + tokens);
   }
   if (people.size === 0) throw new Error('No rows with an email address were found in this file.');
+  const cents = n => Math.round(n * 100) / 100;
   return {
     products: [...productTokens].sort((a, b) => b[1] - a[1]).map(([name]) => name),
-    people: [...people.values()].map(p => ({ ...p, spend: Math.round(p.spend * 100) / 100 })),
+    unpricedModels: [...unpriced],
+    people: [...people.values()].map(p => ({ ...p, cost: cents(p.cost), spend: cents(p.spend) })),
   };
 }
 

@@ -691,6 +691,34 @@
   .btn-cancel { background: var(--white); border: 1px solid var(--border); color: var(--text-secondary); }
   .btn-cancel:hover { border-color: var(--border-strong); }
 
+  /* Team usage (artifact only) */
+  .team-period { font-size: 17px; color: var(--text-secondary); margin: -4px 0 14px; }
+  .team-period strong { color: var(--text); }
+  .team-controls { justify-content: space-between; gap: 12px 20px; margin-bottom: 12px; }
+  .team-legend { margin: 0; flex-wrap: wrap; gap: 6px 16px; }
+  .team-table td { padding: 10px 16px; }
+  .team-name { font-weight: 600; }
+  .team-email { font-size: 12px; color: var(--text-tertiary); }
+  .team-tag { font-size: 11px; font-weight: 600; color: var(--text-secondary); background: #F1F5F9; border-radius: 6px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }
+  .team-mix-cell { width: 34%; min-width: 160px; }
+  .team-mix { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #F1F5F9; min-width: 3px; }
+  .team-mix span { height: 100%; }
+  .team-mix-wrap { display: block; padding: 8px 0; outline: none; }
+  .team-mix-wrap:focus-visible .team-mix { outline: 2px solid var(--indigo); outline-offset: 3px; }
+  .team-mix-wrap:focus .tooltip { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .team-mix-wrap .tooltip { max-width: 320px; }
+  .team-tip-head { font-weight: 700; margin-bottom: 8px; }
+  .team-breakdown { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
+  .team-breakdown i { width: 8px; height: 8px; border-radius: 3px; display: block; }
+  .team-breakdown b { font-weight: 600; text-align: right; }
+  .team-breakdown em { font-style: normal; text-align: right; opacity: 0.7; }
+  .team-about { margin: 20px 0 0; }
+  .team-about summary { cursor: pointer; font-weight: 600; color: var(--text); }
+  .team-about ul { margin-top: 8px; }
+  .team-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 12px; font-size: 14px; color: var(--text-secondary); }
+  .team-dates input { font: inherit; font-size: 16px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--white); color: var(--text); }
+  @media (max-width: 600px) { .team-mix-cell { display: none; } }
+
   /* Folder picker (artifact only) */
   .picker-screen { position: relative; z-index: 1; padding-top: 32px; }
   .picker { max-width: 560px; margin: 0 auto; padding: 24px; text-align: center; position: relative; z-index: 1; }
@@ -951,8 +979,8 @@
     </div>
     <div class="lb-row" style="margin-bottom:12px">
       <div class="lb-row" role="group" aria-label="Rank by">
-        <button class="refresh-btn tab-btn" id="lbMetric-tokens" aria-pressed="true" onclick="setLeaderboardMetric('tokens')">Tokens</button>
-        <button class="refresh-btn tab-btn" id="lbMetric-cost" aria-pressed="false" onclick="setLeaderboardMetric('cost')">Est. API cost</button>
+        <button class="refresh-btn tab-btn" data-metric="tokens" aria-pressed="true" onclick="setLeaderboardMetric('tokens')">Tokens</button>
+        <button class="refresh-btn tab-btn" data-metric="cost" aria-pressed="false" onclick="setLeaderboardMetric('cost')">Est. API cost</button>
       </div>
       <span style="margin-left:auto;color:var(--text-tertiary);font-size:13px">Last 30 days</span>
     </div>
@@ -976,9 +1004,39 @@
       </div>
       <div class="section-title">Team usage from claude.ai analytics</div>
     </div>
+    <p class="team-period" id="teamPeriod" style="display:none"></p>
     <div id="teamPanel" class="sessions-card lb-panel"></div>
-    <div id="teamTable" class="sessions-card" style="display:none;overflow-x:auto">
-      <table class="sessions-table"><thead id="teamHead"></thead><tbody id="teamBody"></tbody></table>
+    <div id="teamView" style="display:none">
+      <div class="stats-row" id="teamStats"></div>
+      <div class="lb-row team-controls">
+        <div class="lb-row" role="group" aria-label="Rank the team by">
+          <button class="refresh-btn tab-btn" data-metric="tokens" aria-pressed="true" onclick="setLeaderboardMetric('tokens')">Tokens</button>
+          <button class="refresh-btn tab-btn" data-metric="cost" aria-pressed="false" onclick="setLeaderboardMetric('cost')">Est. API cost</button>
+        </div>
+        <div class="legend team-legend" id="teamLegend"></div>
+      </div>
+      <div class="sessions-card">
+        <table class="sessions-table team-table">
+          <thead><tr>
+            <th>#</th><th>Person</th><th style="text-align:right">Tokens</th><th style="text-align:right">Est. API cost</th>
+            <th style="text-align:right" class="team-spend">Net spend</th><th class="team-mix-cell">Tokens by product</th>
+          </tr></thead>
+          <tbody id="teamBody"></tbody>
+        </table>
+      </div>
+      <div class="lb-row" style="justify-content:center;margin-top:12px"><button class="refresh-btn" id="teamMore" onclick="teamShowAll = !teamShowAll; renderTeam()"></button></div>
+      <details class="lb-note team-about">
+        <summary>About these numbers</summary>
+        <ul>
+          <li>They come from the spend report a Team plan Owner exports from claude.ai analytics. It covers chats, Claude Code, Cowork and the other Claude apps for everyone on the plan, on every computer.</li>
+          <li>The timeframe is the one entered by the person who shared the report. The file itself does not say.</li>
+          <li>Est. API cost prices each model's tokens at Anthropic's API rates, like the rest of this dashboard, so it is not what the plan bills. Cache writes are priced at the 5-minute rate, because the report does not split them.</li>
+          <li>Net spend is the report's own figure. It shows only when someone's is above zero, because seats usually cover all usage.</li>
+          <li>Each bar is as long as that person's tokens compared with the top person, split by product. Hover over a bar, or tab to it, to see that person's tokens for each product.</li>
+          <li>Names are worked out from email addresses, so some may be spelled differently from how people write them.</li>
+          <li>Addresses with the same name before the @ on different domains, such as name@old-domain.com and name@new-domain.com, count as one person. Every address is listed under the name.</li>
+        </ul>
+      </details>
     </div>
     <input type="file" id="teamFile" accept=".csv,text/csv" hidden>
   </div>
@@ -1016,6 +1074,7 @@ let searchQuery = '';
 
 function fmt(n) {
   if (n == null || isNaN(n)) return '0';
+  if (n >= 1_000_000_000) return (n / 1_000_000_000).toFixed(1) + 'B';
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
   if (n >= 10_000) return (n / 1_000).toFixed(0) + 'K';
   if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
@@ -2002,7 +2061,7 @@ async function joinLeaderboard() {
 
 function setLeaderboardMetric(metric) {
   lbMetric = metric;
-  document.querySelectorAll('[id^="lbMetric-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'lbMetric-' + metric)));
+  document.querySelectorAll('[data-metric]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.metric === metric)));
   if (LB) renderLeaderboard();
   renderTeam();
 }
@@ -2061,12 +2120,11 @@ async function leaveLeaderboard(button) {
 
 // ---- Team usage (artifact only) ----
 // The admin's spend report CSV, read in this tab. It stays a preview that only the uploader sees until someone
-// who can edit the artifact shares it. Shared, it is saved at team/board, which everyone who can open the
-// artifact reads and only its owner and editors write.
-let teamStored = null, teamPreview = null, lbCanEdit = false;
-const TEAM_SCOPE = 'It covers chats, Claude Code, Cowork and the Office add-ins for everyone on the Team plan, on every computer, '
-  + 'and is ranked by the choice above. The product columns split the tokens by product. Spend is the net spend the report gives, '
-  + 'which may count only usage beyond seat allowances.';
+// who can edit the artifact shares it, with the timeframe it covers (the file does not say). Shared, it is saved at
+// team/board, which everyone who can open the artifact reads and only its owner and editors write.
+let teamStored = null, teamPreview = null, lbCanEdit = false, teamShowAll = false;
+const TEAM_ROWS = 20;
+const TEAM_COLORS = ['#6366F1', '#14B8A6', '#F59E0B', '#F43F5E', '#84CC16', '#0EA5E9', '#A855F7', '#64748B'];
 
 function watchTeamBoard() {
   lbDb.doc('team/board').onSnapshot(snap => {
@@ -2077,14 +2135,22 @@ function watchTeamBoard() {
 
 async function readTeamFile(file) {
   try {
-    teamPreview = { ...ClaudeSpendReport.teamBoardFromCsv(await file.text()), fileName: file.name };
+    teamPreview = { ...ClaudeSpendReport.teamBoardFromCsv(await file.text()), fileName: file.name, period: { from: '', to: '' } };
     renderTeam();
   } catch (err) {
     renderTeam(err.message);
   }
 }
 
+// The date inputs only update the preview's period and the line that shows it, so typing keeps focus.
+function setTeamPeriod(field, value) {
+  teamPreview.period[field] = value;
+  document.getElementById('teamPeriod').innerHTML = periodLine(teamPreview);
+}
+
 async function shareTeamBoard() {
+  const { from, to } = teamPreview.period;
+  if (!from || !to || from > to) return renderTeam('Enter the first and last day this report covers before sharing it.');
   try {
     await lbDb.doc('team/board').set({ ...teamPreview, sharedAt: new Date().toISOString() });
     teamPreview = null;
@@ -2113,48 +2179,115 @@ async function removeTeamBoard(button) {
   }
 }
 
+// "Nov 1, 2026" from "2026-11-01", read as a local date (a date-only string would otherwise parse as UTC).
+function dayLabel(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+}
+
+function periodLine(board) {
+  const from = dayLabel(board.period?.from), to = dayLabel(board.period?.to);
+  return from && to ? 'Timeframe: <strong>' + escapeHtml(from) + ' to ' + escapeHtml(to) + '</strong>'
+    : 'Timeframe: <strong>not given yet</strong>';
+}
+
+// "Emmett Young" from "emmett.young@example.com". The email stays visible under it.
+function nameFromEmail(email) {
+  return email.split('@')[0].split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || email;
+}
+
+const attr = s => escapeHtml(s).replace(/"/g, '&quot;');
+const money = n => '$' + n.toLocaleString(undefined, n >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 function renderTeam(errorMessage) {
   const panel = document.getElementById('teamPanel');
   const upload = label => '<button class="refresh-btn" onclick="document.getElementById(\'teamFile\').click()">' + label + '</button>';
   if (teamPreview) {
+    const { from, to } = teamPreview.period;
     panel.innerHTML = '<p><strong>Preview of ' + escapeHtml(teamPreview.fileName) + '.</strong> Only you can see it. '
-      + 'Sharing it shows each person\'s email address, tokens and spend to everyone who can open this artifact.</p>'
+      + 'Sharing it shows each person\'s email address, tokens and estimated cost to everyone who can open this artifact.</p>'
+      + '<div class="team-dates">The report covers'
+      + ' <label>from <input type="date" value="' + attr(from) + '" onchange="setTeamPeriod(\'from\', this.value)"></label>'
+      + ' <label>to <input type="date" value="' + attr(to) + '" onchange="setTeamPeriod(\'to\', this.value)"></label></div>'
       + (lbCanEdit ? '' : '<p>Only the owner and editors of this artifact can share it here.</p>')
       + '<div class="lb-row">' + (lbCanEdit ? '<button class="refresh-btn" onclick="shareTeamBoard()">Share with everyone</button>' : '')
       + '<button class="refresh-btn" onclick="discardTeamPreview()">Discard</button></div>';
   } else if (teamStored) {
     panel.innerHTML = '<p>From <strong>' + escapeHtml(String(teamStored.fileName || 'the spend report')) + '</strong>, shared '
-      + escapeHtml(new Date(teamStored.sharedAt).toLocaleDateString()) + '. ' + TEAM_SCOPE + '</p>'
+      + escapeHtml(new Date(teamStored.sharedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })) + '.</p>'
       + (lbCanEdit ? '<div class="lb-row">' + upload('Upload a newer report') + '<button class="refresh-btn" onclick="removeTeamBoard(this)">Remove the report</button></div>' : '');
   } else {
-    panel.innerHTML = '<p>No team report yet. ' + TEAM_SCOPE + '</p>'
-      + '<p>A Team plan Owner exports it in claude.ai: click your initials, then Analytics, then export the spend report under "How much is Claude costing?".</p>'
+    panel.innerHTML = '<p>No team report yet. It shows everyone\'s usage of chats, Claude Code, Cowork and the other Claude apps, on every computer. '
+      + 'A Team plan Owner exports it in claude.ai: click your initials, then Analytics, then export the spend report under "How much is Claude costing?".</p>'
       + '<div class="lb-row">' + upload('Upload spend report CSV') + '</div>';
   }
+  const board = teamPreview || teamStored;
+  const unpriced = Array.isArray(board?.unpricedModels) ? board.unpricedModels.map(String) : [];
+  if (unpriced.length) panel.insertAdjacentHTML('beforeend', '<p>No price is known for ' + escapeHtml(unpriced.join(', ')) + ', so its tokens are counted but not its cost.</p>');
   if (errorMessage) panel.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
 
-  const board = teamPreview || teamStored;
-  const wrap = document.getElementById('teamTable');
+  const view = document.getElementById('teamView');
+  const period = document.getElementById('teamPeriod');
   if (!board) {
-    wrap.style.display = 'none';
+    view.style.display = 'none';
+    period.style.display = 'none';
     return;
   }
   // A shared report is other people's input: coerce the numbers and escape the text.
   const products = (Array.isArray(board.products) ? board.products : []).map(String);
-  const key = lbMetric === 'tokens' ? 'tokens' : 'spend';
+  const color = i => TEAM_COLORS[i] || '#94A3B8';
+  const key = lbMetric === 'tokens' ? 'tokens' : 'cost';
   const people = (Array.isArray(board.people) ? board.people : [])
-    .map(p => ({ email: String(p.email || ''), tokens: Number(p.tokens) || 0, spend: Number(p.spend) || 0, byProduct: p.byProduct || {} }))
+    .map(p => ({ emails: (Array.isArray(p.emails) ? p.emails : [p.email]).map(e => String(e || '')), former: p.former === true, tokens: Number(p.tokens) || 0, cost: Number(p.cost) || 0,
+      spend: Number(p.spend) || 0, byProduct: p.byProduct && typeof p.byProduct === 'object' ? p.byProduct : {} }))
     .sort((a, b) => b[key] - a[key]);
-  document.getElementById('teamHead').innerHTML = '<tr><th>Rank</th><th>Person</th><th style="text-align:right">Tokens</th><th style="text-align:right">Spend</th>'
-    + products.map(name => '<th style="text-align:right">' + escapeHtml(name) + '</th>').join('') + '</tr>';
-  document.getElementById('teamBody').innerHTML = people.map((p, i) => '<tr class="lb-static">'
-    + '<td class="token-num" style="text-align:left">' + (i + 1) + '</td>'
-    + '<td>' + escapeHtml(p.email) + '</td>'
-    + '<td class="token-num">' + fmt(p.tokens) + '</td>'
-    + '<td class="token-num">$' + p.spend.toFixed(2) + '</td>'
-    + products.map(name => '<td class="token-num">' + fmt(Number(p.byProduct[name]) || 0) + '</td>').join('')
-    + '</tr>').join('');
-  wrap.style.display = '';
+  const productOf = (p, name) => Number(p.byProduct[name]) || 0;
+  const totalTokens = people.reduce((sum, p) => sum + p.tokens, 0);
+  const totalCost = people.reduce((sum, p) => sum + p.cost, 0);
+  const productTotals = products.map(name => people.reduce((sum, p) => sum + productOf(p, name), 0));
+  const share = n => (n > 0 && n / totalTokens < 0.005 ? '<1' : totalTokens > 0 ? Math.round(n / totalTokens * 100) : 0) + '%';
+  const former = people.filter(p => p.former).length;
+  const showSpend = people.some(p => p.spend > 0);
+
+  period.innerHTML = periodLine(board);
+  period.style.display = '';
+  const cards = [
+    { label: 'People', value: fmtFull(people.length), sub: former ? former + ' no longer members' : 'All current members' },
+    { label: 'Tokens', value: fmt(totalTokens), sub: 'Across ' + products.length + ' product' + (products.length === 1 ? '' : 's') },
+    { label: 'Est. API cost', value: money(totalCost), sub: 'At API prices, not your plan\'s bill' },
+    { label: 'Top product', value: escapeHtml(products[0] || 'None'), sub: products[0] ? share(productTotals[0]) + ' of all tokens' : '', words: true },
+  ];
+  document.getElementById('teamStats').innerHTML = cards.map(c => '<div class="stat-card"><div class="stat-label">' + c.label + '</div>'
+    + '<div class="stat-value"' + (c.words ? ' style="font-size:26px;letter-spacing:-0.5px;line-height:34px"' : '') + '>' + c.value + '</div>'
+    + '<div class="stat-sub">' + c.sub + '</div></div>').join('');
+  document.getElementById('teamLegend').innerHTML = products.map((name, i) => '<div class="legend-item"><div class="legend-dot" style="background:' + color(i) + '"></div>'
+    + escapeHtml(name) + ' ' + share(productTotals[i]) + '</div>').join('');
+
+  const top = Math.max(1, ...people.map(p => p.tokens));
+  const shown = teamShowAll ? people : people.slice(0, TEAM_ROWS);
+  document.querySelectorAll('.team-spend').forEach(th => { th.style.display = showSpend ? '' : 'none'; });
+  document.getElementById('teamBody').innerHTML = shown.map((p, i) => {
+    const parts = products.map((name, j) => ({ name, n: productOf(p, name), color: color(j) })).filter(x => x.n > 0);
+    const pct = n => (n / p.tokens < 0.005 ? '<1' : Math.round(n / p.tokens * 100)) + '%';
+    const mix = parts.map(x => '<span style="width:' + (x.n / p.tokens * 100) + '%;background:' + x.color + '"></span>').join('');
+    // Hovering over the bar, or tabbing to it, shows every product for this person.
+    const breakdown = '<div class="tooltip"><div class="team-tip-head">' + escapeHtml(nameFromEmail(p.emails[0])) + ': ' + fmt(p.tokens) + ' tokens, ' + money(p.cost) + '</div>'
+      + '<div class="team-breakdown">' + [...parts].sort((a, b) => b.n - a.n).map(x => '<i style="background:' + x.color + '"></i>'
+        + '<span>' + escapeHtml(x.name) + '</span><b>' + fmt(x.n) + '</b><em>' + pct(x.n) + '</em>').join('') + '</div></div>';
+    return '<tr class="lb-static">'
+      + '<td class="token-num" style="text-align:left;color:var(--text-tertiary)">' + (i + 1) + '</td>'
+      + '<td><div class="team-name">' + escapeHtml(nameFromEmail(p.emails[0])) + (p.former ? '<span class="team-tag">Former member</span>' : '') + '</div>'
+      + '<div class="team-email">' + escapeHtml(p.emails.join(' · ')) + '</div></td>'
+      + '<td class="token-num">' + fmt(p.tokens) + '</td>'
+      + '<td class="token-num">' + money(p.cost) + '</td>'
+      + (showSpend ? '<td class="token-num">' + money(p.spend) + '</td>' : '')
+      + '<td class="team-mix-cell"><div class="has-tooltip team-mix-wrap" tabindex="0" aria-label="Tokens by product"><div class="team-mix" style="width:' + (p.tokens / top * 100) + '%">' + mix + '</div>' + breakdown + '</div></td>'
+      + '</tr>';
+  }).join('');
+  const more = document.getElementById('teamMore');
+  more.style.display = people.length > TEAM_ROWS ? '' : 'none';
+  more.textContent = teamShowAll ? 'Show the top ' + TEAM_ROWS : 'Show all ' + people.length + ' people';
+  view.style.display = '';
 }
 
 async function generateShareCard() {
