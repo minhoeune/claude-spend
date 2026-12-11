@@ -63,15 +63,15 @@ Each entry counts only the Claude Code transcripts on the computer that sent it.
 
 The artifact's Leaderboard area also has a Team usage section built from the spend report that Team plan Owners can export in claude.ai (click your initials, then Analytics, then export the spend report under "How much is Claude costing?"). That report covers chats, Claude Code, Cowork and the Office add-ins for everyone on the plan, on every computer, which the opt-in leaderboard cannot.
 
-Anyone can upload the CSV to preview it. The preview stays in their browser tab. Only the artifact's owner and editors can share it, which saves each person's email, tokens, spend and per-product tokens in the artifact for everyone who can open it. They can replace or remove it later.
+Anyone can upload the CSV to preview it. The preview stays in their browser tab. The file has no dates, so sharing asks for the first and last day it covers, and the section shows that timeframe at the top. Only the artifact's owner and editors can share it, which saves each person's email, tokens, estimated API cost, net spend and per-product tokens in the artifact for everyone who can open it. They can replace or remove it later.
 
-The page finds the report's columns by name: email, product, prompt and completion tokens, requests and net spend. If a file is rejected, the error lists the columns it found.
+Addresses with the same name before the @ on different domains count as one person, and the row lists every address. The page finds the report's columns by name: email, product, model, prompt, completion and cache tokens, web searches, requests and net spend. Net spend is $0 when seats cover all usage, so the section also estimates an API-equivalent cost from each model's tokens, priced like the rest of the dashboard. Cache writes are priced at the 5-minute rate because the report does not split them. If a file is rejected, the error lists the columns it found.
 
 ## Privacy
 
 The `npx` version sends nothing anywhere. It reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only.
 
-The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above, under your claude.ai account. A shared team report saves each person's email, tokens and spend from the admin's spend report. As with any shared artifact, its owner can see who opened it.
+The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above, under your claude.ai account. A shared team report saves each person's email, tokens, estimated cost and spend from the admin's spend report. As with any shared artifact, its owner can see who opened it.
 
 ## License
 

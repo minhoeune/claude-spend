@@ -48,19 +48,36 @@ test('reads quoted CSV fields, doubled quotes and any line ending', () => {
   assert.deepStrictEqual(parseCsv('﻿a,"b, c","say ""hi"""\r\n1,2,3\n\n'), [['a', 'b, c', 'say "hi"'], ['1', '2', '3']]);
 });
 
-test('sums the admin spend report per person and per product, skipping rows without an email', () => {
+test('sums the admin spend report per person and product, with an API-equivalent cost per model', () => {
   const csv = [
-    'Email,Account UUID,Product,Model,Model Family,Request Count,Prompt Tokens,Completion Tokens,Net Spend,Gross Spend',
-    'Ada@example.com,u1,Claude Code,claude-opus-5-5,opus,10,"1,000",500,$12.50,$15.00',
-    'ada@example.com,u1,Chat,claude-sonnet-5-5,sonnet,4,200,100,1.25,2',
-    'bob@example.com,u2,Cowork,claude-opus-5-5,opus,1,50,50,0.5,0.5',
-    'Total,,,,,15,1250,650,14.25,17.5',
+    'user_email,is_person,is_current_member,product,model,model_family,requests,prompt_tokens,completion_tokens,uncached_input_tokens,cache_read_tokens,cache_write_tokens,web_searches,net_spend_usd',
+    // Opus 5.5: $4 input, $20 output, $0.20 cache read, cache writes at 1.25x input, $10 per 1,000 searches
+    'Ada@example.com,true,true,Claude Code,claude-opus-5-5,Opus,10,"3,000,000",1000000,1000000,1000000,1000000,10,$0',
+    // Haiku 5.5 totals are priced at its standard rate ($0.10), not its long-prompt rate
+    'ada@example.com,true,true,Chat,claude-haiku-5-5,Haiku,4,1000000,0,1000000,0,0,0,1.25',
+    'bob@example.com,true,false,Cowork,some-new-model,Other,1,50,50,50,0,0,0,0',
+    '(org service usage),false,false,Claude Tag,claude-opus-5-5,Opus,3,100,10,100,0,0,0,0',
   ].join('\n');
   const board = teamBoardFromCsv(csv);
   assert.deepStrictEqual(board.products, ['Claude Code', 'Chat', 'Cowork']);
+  assert.deepStrictEqual(board.unpricedModels, ['some-new-model']);
   assert.deepStrictEqual(board.people, [
-    { email: 'ada@example.com', tokens: 1800, spend: 13.75, requests: 14, byProduct: { 'Claude Code': 1500, Chat: 300 } },
-    { email: 'bob@example.com', tokens: 100, spend: 0.5, requests: 1, byProduct: { Cowork: 100 } },
+    { emails: ['ada@example.com'], former: false, tokens: 5000000, cost: 29.4, spend: 1.25, requests: 14, byProduct: { 'Claude Code': 4000000, Chat: 1000000 } },
+    { emails: ['bob@example.com'], former: true, tokens: 100, cost: 0, spend: 0, requests: 1, byProduct: { Cowork: 100 } },
   ]);
   assert.throws(() => teamBoardFromCsv('name,total\nada,1'), /columns are: name, total/);
+});
+
+test('combines the same name on different email domains into one person', () => {
+  const csv = [
+    'user_email,is_current_member,product,model,prompt_tokens,completion_tokens',
+    'nauman@example.com,false,Chat,claude-opus-5-5,100,0',
+    'nauman@example.org,true,Claude Code,claude-opus-5-5,50,0',
+    'cy@example.org,false,Chat,claude-opus-5-5,10,0',
+  ].join('\n');
+  const people = teamBoardFromCsv(csv).people.map(p => ({ emails: p.emails, former: p.former, tokens: p.tokens }));
+  assert.deepStrictEqual(people, [
+    { emails: ['nauman@example.com', 'nauman@example.org'], former: false, tokens: 150 }, // still a member on one domain
+    { emails: ['cy@example.org'], former: true, tokens: 10 },
+  ]);
 });
