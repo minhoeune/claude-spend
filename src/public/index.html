@@ -705,7 +705,8 @@
   .team-mix span { height: 100%; }
   .team-mix-wrap { display: block; padding: 8px 0; outline: none; }
   .team-mix-wrap:focus-visible .team-mix { outline: 2px solid var(--indigo); outline-offset: 3px; }
-  .team-mix-wrap:focus .tooltip { opacity: 1; transform: translateX(-50%) translateY(0); }
+  /* Keyboard focus only: a mouse click must not pin the breakdown open. */
+  .team-mix-wrap:focus-visible .tooltip { opacity: 1; transform: translateX(-50%) translateY(0); }
   .team-mix-wrap .tooltip { max-width: 320px; }
   .team-tip-head { font-weight: 700; margin-bottom: 8px; }
   .team-breakdown { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
