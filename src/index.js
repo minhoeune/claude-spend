@@ -27,8 +27,8 @@ const portIndex = args.indexOf('--port');
 const port = portIndex !== -1 ? parseInt(args[portIndex + 1], 10) : 3456;
 const noOpen = args.includes('--no-open');
 
-if (isNaN(port)) {
-  console.error('Error: --port must be a number');
+if (isNaN(port) || port < 1 || port > 65535) {
+  console.error('Error: --port must be a number from 1 to 65535');
   process.exit(1);
 }
 
@@ -36,7 +36,7 @@ const app = createServer();
 
 // Bind to loopback only: the API serves your prompts and project names.
 const server = app.listen(port, '127.0.0.1', async () => {
-  const url = `http://127.0.0.1:${port}`;
+  const url = `http://127.0.0.1:${port}/?t=${app.locals.token}`;
   console.log(`\n  claude-spend dashboard running at ${url}\n`);
 
   if (!noOpen) {

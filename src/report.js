@@ -29,7 +29,7 @@ const WEB_SEARCH_PRICE = 10 / 1000; // $ per search
 const US_INFERENCE_MULTIPLIER = 1.1; // usage.inference_geo === 'us'
 
 function priceKey(model) {
-  const id = String(model || '').toLowerCase().replace(/\[.*$|@.*$|-\d{8}.*$|-latest$/g, '');
+  const id = String(model || '').toLowerCase().replace(/\[.*$|@.*$|-\d{8}.*$|-latest$|-v\d+(:\d+)?$/g, '');
   return Object.keys(MODEL_PRICES).find(k => id === k || id.endsWith('-' + k));
 }
 
@@ -86,9 +86,13 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
   let pendingUserMessage = null;
 
   for (const entry of entries) {
-    if (!isSubagent && entry.type === 'user' && entry.message?.role === 'user') {
-      const content = entry.message.content;
-      if (entry.isMeta) continue;
+    // A prompt typed while Claude is working is saved as a queued_command attachment, not a user entry.
+    const queued = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' && entry.attachment.origin?.kind === 'human';
+    const userMessage = queued ? { role: 'user', content: entry.attachment.prompt } : entry.type === 'user' ? entry.message : null;
+    if (!isSubagent && userMessage?.role === 'user') {
+      const content = userMessage.content;
+      // isCompactSummary: the summary Claude Code writes after compacting, not something you typed
+      if (entry.isMeta || entry.isCompactSummary) continue;
       if (typeof content === 'string' && (
         content.startsWith('<local-command') ||
         content.startsWith('<command-name')
@@ -121,38 +125,51 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
       if (key && seen.has(key)) continue; // counted in another file
       if (key) seen.add(key);
 
-      const usage = msg.usage;
-      const inputTokens = usage.input_tokens || 0;
-      const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
-      const cacheReadTokens = usage.cache_read_input_tokens || 0;
-      const outputTokens = usage.output_tokens || 0;
-      const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
-      const priced = priceUsage(model, usage, ctx);
-      if (!priced && ctx.unpriced) ctx.unpriced[model] = (ctx.unpriced[model] || 0) + totalTokens;
-
       const query = {
         // Only the first response after a user message carries its prompt; the rest of the turn is continuation.
         userPrompt: pendingUserMessage?.text || null,
         userTimestamp: pendingUserMessage?.timestamp || null,
         assistantTimestamp: entry.timestamp,
-        model,
-        inputTokens,
-        cacheCreationTokens,
-        cacheReadTokens,
-        outputTokens,
-        totalTokens,
-        cost: priced ? priced.cost : null,
-        uncachedCost: priced ? priced.uncachedCost : null,
+        ...usageTotals(model, msg.usage, ctx),
         tools,
         isSubagent,
       };
       pendingUserMessage = null;
       if (key) byKey.set(key, query);
       queries.push(query);
+
+      // The top-level usage leaves out advisor calls and fallback attempts on another model that wrote output.
+      // Each is billed at its own model's rates, so it counts as one more response in the same turn.
+      for (const it of msg.usage.iterations || []) {
+        if (it.type === 'advisor_message' || (it.model && it.model !== model && it.output_tokens > 0)) {
+          queries.push({ ...query, userPrompt: null, userTimestamp: null, ...usageTotals(it.model || 'unknown', it, ctx), tools: [] });
+        }
+      }
     }
   }
 
   return queries;
+}
+
+// Token counts and cost of one model call, for a query.
+function usageTotals(model, usage, ctx) {
+  const inputTokens = usage.input_tokens || 0;
+  const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
+  const cacheReadTokens = usage.cache_read_input_tokens || 0;
+  const outputTokens = usage.output_tokens || 0;
+  const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
+  const priced = priceUsage(model, usage, ctx);
+  if (!priced && ctx.unpriced) ctx.unpriced[model] = (ctx.unpriced[model] || 0) + totalTokens;
+  return {
+    model,
+    inputTokens,
+    cacheCreationTokens,
+    cacheReadTokens,
+    outputTokens,
+    totalTokens,
+    cost: priced ? priced.cost : null,
+    uncachedCost: priced ? priced.uncachedCost : null,
+  };
 }
 
 // Where a transcript belongs, from its path below the projects folder split into segments.
@@ -181,6 +198,10 @@ async function buildReport(files, history = []) {
 
   const ctx = { seen: new Set(), unpriced: {}, fastAtStandard: new Set() };
   const sessions = [];
+  let unreadable = 0;
+  // sessionId -> the largest running total in Claude Code's own cost-state entries. A resumed run may carry
+  // the earlier total forward, so the largest is used rather than a sum, which could count it twice.
+  const tracked = new Map();
   // Main transcripts first, so a message repeated in a subagent file stays with the main thread.
   const byProject = new Map();
   const sorted = [...files].sort((a, b) => (a.project < b.project ? -1 : a.project > b.project ? 1 : 0)
@@ -197,7 +218,11 @@ async function buildReport(files, history = []) {
       try {
         entries = await read();
       } catch {
+        unreadable++;
         continue;
+      }
+      for (const e of entries) {
+        if (e.type === 'cost-state' && e.totalCostUSD > (tracked.get(e.sessionId) || 0)) tracked.set(e.sessionId, e.totalCostUSD);
       }
       const queries = extractSessionData(entries, ctx, isSubagent);
       if (queries.length === 0) continue;
@@ -233,12 +258,68 @@ async function buildReport(files, history = []) {
         + ', which has no known fast-mode price. Those requests are priced at standard rates, so their cost is understated.',
     });
   }
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  // Claude Code makes some requests it never writes to transcripts, but its cost-state entries include them.
+  let trackedCost = 0, shownCost = 0, trackedSessions = 0;
+  for (const s of sessions) {
+    if (!tracked.has(s.sessionId)) continue;
+    trackedSessions++;
+    trackedCost += tracked.get(s.sessionId);
+    for (const q of s.queries) shownCost += q.cost || 0;
+  }
+  const gap = trackedCost - shownCost;
+  if (gap > Math.max(0.01, shownCost * 0.02)) {
+    warnings.push({
+      type: 'untracked-cost',
+      message: "Claude Code's own cost tracking recorded $" + gap.toFixed(2) + ' more than the transcripts show, across '
+        + plural(trackedSessions, 'conversation') + '. Costs shown here are a lower bound.',
+    });
+  }
+  if (unreadable > 0) {
+    warnings.push({
+      type: 'unreadable',
+      message: 'Could not read ' + plural(unreadable, 'transcript file')
+        + '. This usually means Claude Code was saving a conversation at the time. Click Refresh to try again.',
+    });
+  }
 
   return summarize(sessions, warnings);
 }
 
+// Each prompt you typed with every response that followed it until the next prompt (tool calls, subagents):
+// { prompt, date, model, inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, totalTokens, cost,
+// continuations }. date is the prompt's own day, model the one most of its responses used, and continuations the
+// number of responses after the first. Responses before the first prompt (such as a transcript that continues
+// earlier work) form a first turn whose prompt is null, so the turns add up to the whole conversation.
+function promptTurns(queries) {
+  const turns = [];
+  let t = null;
+  for (const q of queries) {
+    if (q.userPrompt || !t) {
+      t = { prompt: q.userPrompt || null, date: localDate(q.userTimestamp || q.assistantTimestamp), models: {},
+        inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, continuations: 0 };
+      turns.push(t);
+    } else {
+      t.continuations++;
+    }
+    t.inputTokens += q.inputTokens;
+    t.outputTokens += q.outputTokens;
+    t.cacheCreationTokens += q.cacheCreationTokens || 0;
+    t.cacheReadTokens += q.cacheReadTokens || 0;
+    t.totalTokens += q.totalTokens;
+    t.cost += q.cost || 0;
+    t.models[q.model] = (t.models[q.model] || 0) + 1;
+  }
+  return turns.map(({ models, ...turn }) => ({ ...turn, model: mostCommon(models) }));
+}
+
+// The key with the highest count.
+function mostCommon(counts) {
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown';
+}
+
 // The report for a set of sessions, each { sessionId, project, timestamp, firstPrompt, queries }: totals,
-// per-day, per-model and per-project breakdowns, the most expensive prompts, and insights.
+// per-day and per-model breakdowns, the most expensive prompts, and insights.
 function summarize(rawSessions, warnings = []) {
   const sessions = [];
   const dailyMap = {};
@@ -262,49 +343,16 @@ function summarize(rawSessions, warnings = []) {
     for (const q of queries) {
       modelCounts[q.model] = (modelCounts[q.model] || 0) + 1;
     }
-    const primaryModel = Object.entries(modelCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown';
+    const primaryModel = mostCommon(modelCounts);
 
     const firstPrompt = knownPrompt
       || queries.find(q => q.userPrompt)?.userPrompt
       || '(no prompt)';
 
-    // Collect per-prompt data for "most expensive prompts":
-    // each user prompt plus every query that follows it until the next prompt
-    let currentPrompt = null;
-    let promptInput = 0, promptOutput = 0, promptCacheCreation = 0, promptCacheRead = 0, promptCost = 0;
-    const flushPrompt = () => {
-      if (currentPrompt && (promptInput + promptOutput + promptCacheCreation + promptCacheRead) > 0) {
-        allPrompts.push({
-          prompt: currentPrompt.substring(0, 300),
-          inputTokens: promptInput,
-          outputTokens: promptOutput,
-          cacheCreationTokens: promptCacheCreation,
-          cacheReadTokens: promptCacheRead,
-          totalTokens: promptInput + promptOutput + promptCacheCreation + promptCacheRead,
-          cost: promptCost,
-          date,
-          sessionId,
-          model: primaryModel,
-        });
-      }
-    };
-    for (const q of queries) {
-      if (q.userPrompt) {
-        flushPrompt();
-        currentPrompt = q.userPrompt;
-        promptInput = 0;
-        promptOutput = 0;
-        promptCacheCreation = 0;
-        promptCacheRead = 0;
-        promptCost = 0;
-      }
-      promptInput += q.inputTokens;
-      promptOutput += q.outputTokens;
-      promptCacheCreation += q.cacheCreationTokens;
-      promptCacheRead += q.cacheReadTokens;
-      promptCost += q.cost || 0;
+    // Each prompt with every response that followed it, for "most expensive prompts"
+    for (const t of promptTurns(queries)) {
+      if (t.prompt && t.totalTokens > 0) allPrompts.push({ ...t, prompt: t.prompt.substring(0, 300), date: t.date || date, sessionId });
     }
-    flushPrompt();
 
     sessions.push({
       sessionId,
@@ -359,107 +407,12 @@ function summarize(rawSessions, warnings = []) {
 
   sessions.sort((a, b) => b.totalTokens - a.totalTokens);
 
-  // Build per-project aggregation
-  const projectMap = {};
-  for (const session of sessions) {
-    const proj = session.project;
-    if (!projectMap[proj]) {
-      projectMap[proj] = {
-        project: proj,
-        inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0,
-        sessionCount: 0, queryCount: 0,
-        modelMap: {},
-        allPrompts: [],
-      };
-    }
-    const p = projectMap[proj];
-    p.inputTokens += session.inputTokens;
-    p.outputTokens += session.outputTokens;
-    p.cacheCreationTokens += session.cacheCreationTokens;
-    p.cacheReadTokens += session.cacheReadTokens;
-    p.totalTokens += session.totalTokens;
-    p.cost += session.cost;
-    p.sessionCount += 1;
-    p.queryCount += session.queryCount;
-
-    for (const q of session.queries) {
-      if (q.model === '<synthetic>' || q.model === 'unknown') continue;
-      if (!p.modelMap[q.model]) {
-        p.modelMap[q.model] = { model: q.model, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, queryCount: 0 };
-      }
-      const m = p.modelMap[q.model];
-      m.inputTokens += q.inputTokens;
-      m.outputTokens += q.outputTokens;
-      m.cacheCreationTokens += q.cacheCreationTokens;
-      m.cacheReadTokens += q.cacheReadTokens;
-      m.totalTokens += q.totalTokens;
-      m.cost += q.cost || 0;
-      m.queryCount += 1;
-    }
-
-    // Per-project prompt grouping with tool tracking
-    let curPrompt = null, curInput = 0, curOutput = 0, curCacheCreation = 0, curCacheRead = 0, curCost = 0, curConts = 0;
-    let curModels = {}, curTools = {};
-    const flushProjectPrompt = () => {
-      const curTotal = curInput + curOutput + curCacheCreation + curCacheRead;
-      if (curPrompt && curTotal > 0) {
-        const topModel = Object.entries(curModels).sort((a, b) => b[1] - a[1])[0]?.[0] || session.model;
-        p.allPrompts.push({
-          prompt: curPrompt.substring(0, 300),
-          inputTokens: curInput,
-          outputTokens: curOutput,
-          cacheCreationTokens: curCacheCreation,
-          cacheReadTokens: curCacheRead,
-          totalTokens: curTotal,
-          cost: curCost,
-          continuations: curConts,
-          model: topModel,
-          toolCounts: { ...curTools },
-          date: session.date,
-          sessionId: session.sessionId,
-        });
-      }
-    };
-    for (const q of session.queries) {
-      if (q.userPrompt) {
-        flushProjectPrompt();
-        curPrompt = q.userPrompt;
-        curInput = 0; curOutput = 0; curCacheCreation = 0; curCacheRead = 0; curCost = 0; curConts = 0;
-        curModels = {}; curTools = {};
-      } else {
-        curConts++;
-      }
-      curInput += q.inputTokens;
-      curOutput += q.outputTokens;
-      curCacheCreation += q.cacheCreationTokens;
-      curCacheRead += q.cacheReadTokens;
-      curCost += q.cost || 0;
-      if (q.model && q.model !== '<synthetic>') curModels[q.model] = (curModels[q.model] || 0) + 1;
-      for (const t of q.tools || []) curTools[t] = (curTools[t] || 0) + 1;
-    }
-    flushProjectPrompt();
-  }
-
-  const projectBreakdown = Object.values(projectMap).map(p => ({
-    project: p.project,
-    inputTokens: p.inputTokens,
-    outputTokens: p.outputTokens,
-    cacheCreationTokens: p.cacheCreationTokens,
-    cacheReadTokens: p.cacheReadTokens,
-    totalTokens: p.totalTokens,
-    cost: p.cost,
-    sessionCount: p.sessionCount,
-    queryCount: p.queryCount,
-    modelBreakdown: Object.values(p.modelMap).sort((a, b) => b.totalTokens - a.totalTokens),
-    topPrompts: (p.allPrompts || []).sort((a, b) => b.totalTokens - a.totalTokens).slice(0, 10),
-  })).sort((a, b) => b.totalTokens - a.totalTokens);
-
   const dailyUsage = Object.values(dailyMap)
     .map(d => ({ ...d, sessions: d.sessions.size }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   // Top 20 most expensive individual prompts
-  allPrompts.sort((a, b) => b.totalTokens - a.totalTokens);
+  allPrompts.sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
   const topPrompts = allPrompts.slice(0, 20);
 
   const totalCacheCreationTokens = sessions.reduce((sum, s) => sum + s.cacheCreationTokens, 0);
@@ -508,7 +461,6 @@ function summarize(rawSessions, warnings = []) {
     sessions,
     dailyUsage,
     modelBreakdown: Object.values(modelMap),
-    projectBreakdown,
     topPrompts,
     totals: grandTotals,
     insights,
@@ -520,7 +472,8 @@ function generateInsights(sessions, allPrompts, totals) {
   const insights = [];
 
   // 1. Short, vague messages that cost a lot
-  const shortExpensive = allPrompts.filter(p => p.prompt.trim().length < 30 && p.totalTokens > 100_000);
+  // 3 or more responses: one or two can pass 100K tokens just by re-reading a long conversation.
+  const shortExpensive = allPrompts.filter(p => p.prompt.trim().length < 30 && p.totalTokens > 100_000 && p.continuations >= 2);
   if (shortExpensive.length > 0) {
     const totalWasted = shortExpensive.reduce((s, p) => s + p.totalTokens, 0);
     const examples = [...new Set(shortExpensive.map(p => p.prompt.trim()))].slice(0, 4);
@@ -528,19 +481,21 @@ function generateInsights(sessions, allPrompts, totals) {
       id: 'vague-prompts',
       type: 'warning',
       title: 'Short replies started some of your biggest turns',
-      description: `${shortExpensive.length} times a short message like ${examples.map(e => '"' + e + '"').join(', ')} was followed by at least 100K tokens of work, ${fmt(totalWasted)} tokens in all (including any subagents it started). When the reply approves a plan Claude just laid out, that work was planned and is expected. It is waste only when Claude has to guess what you meant and explore to find out.`,
+      description: `${shortExpensive.length} times a short message like ${examples.map(e => '"' + e + '"').join(', ')} was followed by 3 or more responses and at least 100K tokens, ${fmt(totalWasted)} tokens in all (including any subagents it started and the conversation each response re-read). When the reply approves a plan Claude just laid out, that work was planned and is expected. It is waste only when Claude has to guess what you meant and explore to find out.`,
       action: 'If the reply approves a plan, nothing to change. If not, say what you want: "Yes, update the login page and run the tests" gives Claude a clear target, so it finishes faster and uses fewer tokens.',
     });
   }
 
-  // 2. Long conversations getting more expensive over time (main thread only: subagents have their own context)
+  // 2. Long conversations getting more expensive over time (main thread only: subagents have their own context).
+  // Measured per prompt you typed, with all its responses, and by cost: most re-read tokens are cheap cache reads.
   const mainQueries = s => s.queries.filter(q => !q.isSubagent);
-  const longSessions = sessions.map(s => ({ s, queries: mainQueries(s) })).filter(x => x.queries.length > 50);
+  const mainTurns = s => promptTurns(mainQueries(s)).filter(t => t.prompt);
+  const longSessions = sessions.map(s => ({ s, turns: mainTurns(s) })).filter(x => x.turns.length >= 10);
   if (longSessions.length > 0) {
-    const growthData = longSessions.map(({ s, queries }) => {
-      const first5 = queries.slice(0, 5).reduce((sum, q) => sum + q.totalTokens, 0) / 5;
-      const last5 = queries.slice(-5).reduce((sum, q) => sum + q.totalTokens, 0) / 5;
-      return { session: s, first5, last5, ratio: last5 / Math.max(first5, 1) };
+    const growthData = longSessions.map(({ s, turns }) => {
+      const first5 = turns.slice(0, 5).reduce((sum, t) => sum + t.cost, 0) / 5;
+      const last5 = turns.slice(-5).reduce((sum, t) => sum + t.cost, 0) / 5;
+      return { session: s, ratio: first5 > 0 ? last5 / first5 : 0 };
     }).filter(g => g.ratio > 2);
 
     if (growthData.length > 0) {
@@ -550,7 +505,7 @@ function generateInsights(sessions, allPrompts, totals) {
         id: 'context-growth',
         type: 'warning',
         title: 'The longer you chat, the more each message costs',
-        description: `In ${growthData.length} of your conversations, the messages near the end cost ${avgGrowth}x more than the ones at the start. Why? Every time you send a message, Claude re-reads the entire conversation from the beginning. So message #5 is cheap, but message #80 is expensive because Claude is re-reading 79 previous messages plus all the code it wrote. Your longest conversation ("${worstSession.session.firstPrompt.substring(0, 50)}...") grew ${worstSession.ratio.toFixed(1)}x more expensive by the end.`,
+        description: `In ${growthData.length} of your conversations, the messages near the end cost ${avgGrowth}x more than the ones at the start. Why? Every time you send a message, Claude re-reads the entire conversation from the beginning. So message #5 is cheap, but message #80 is expensive because Claude is re-reading 79 previous messages plus all the code it wrote. Your fastest-growing conversation ("${worstSession.session.firstPrompt.substring(0, 50)}...") grew ${worstSession.ratio.toFixed(1)}x more expensive by the end.`,
         action: 'Start a fresh conversation when you move to a new task. If you need context from before, paste a short summary in your first message. This gives Claude a clean slate instead of re-reading hundreds of old messages.',
       });
     }
@@ -613,21 +568,24 @@ function generateInsights(sessions, allPrompts, totals) {
     }
   }
 
-  // 6. Model mismatch -- Opus used for simple conversations
-  const opusSessions = sessions.filter(s => s.model.includes('opus'));
-  if (opusSessions.length > 0) {
-    const simpleOpus = opusSessions.filter(s => s.queryCount < 10 && s.totalTokens < 200_000);
-    if (simpleOpus.length >= 3) {
-      const wastedTokens = simpleOpus.reduce((s, ses) => s + ses.totalTokens, 0);
-      const examples = simpleOpus.slice(0, 3).map(s => '"' + s.firstPrompt.substring(0, 40) + '"').join(', ');
-      insights.push({
-        id: 'model-mismatch',
-        type: 'warning',
-        title: `${simpleOpus.length} simple conversations used Opus unnecessarily`,
-        description: `These conversations had fewer than 10 messages and used ${fmt(wastedTokens)} tokens on Opus: ${examples}. Opus is the most capable model but also the most expensive. For quick questions and small tasks, Sonnet or Haiku would give similar results at a fraction of the cost.`,
-        action: 'Use /model to switch to Sonnet or Haiku for simple tasks. Save Opus for complex multi-file changes, architecture decisions, or tricky debugging.',
-      });
-    }
+  // 6. Model mismatch -- a top model (Fable, Mythos or Opus) used for simple conversations
+  const topFamily = m => /fable|mythos|opus/.exec(m)?.[0];
+  const simpleTop = sessions.filter(s => topFamily(s.model) && s.queryCount < 10 && s.totalTokens < 200_000);
+  if (simpleTop.length >= 3) {
+    const wastedTokens = simpleTop.reduce((s, ses) => s + ses.totalTokens, 0);
+    const examples = simpleTop.slice(0, 3).map(s => '"' + s.firstPrompt.substring(0, 40) + '"').join(', ');
+    // The families these used, most expensive first by input price
+    const inputPrice = m => MODEL_PRICES[priceKey(m)]?.[0] || 0;
+    const names = [...new Set(simpleTop.map(s => s.model).sort((a, b) => inputPrice(b) - inputPrice(a)).map(topFamily))]
+      .map(f => f[0].toUpperCase() + f.slice(1));
+    const used = names.join(' or ');
+    insights.push({
+      id: 'model-mismatch',
+      type: 'warning',
+      title: `${simpleTop.length} simple conversations used ${used} unnecessarily`,
+      description: `These conversations had fewer than 10 messages and used ${fmt(wastedTokens)} tokens on ${used}: ${examples}. ${names[0]} is one of the most capable models, and one of the most expensive. For quick questions and small tasks, Sonnet or Haiku would give similar results at a fraction of the cost.`,
+      action: `Use /model to switch to Sonnet or Haiku for simple tasks. Save ${used} for complex multi-file changes, architecture decisions, or tricky debugging.`,
+    });
   }
 
   // 7. Tool-heavy conversations
@@ -665,7 +623,7 @@ function generateInsights(sessions, allPrompts, totals) {
       const [topProject, topTokens] = sorted[0];
       const pct = ((topTokens / Math.max(totals.totalTokens, 1)) * 100).toFixed(0);
       if (pct >= 60) {
-        const projName = topProject.replace(/^C--Users-[^-]+-?/, '').replace(/^Projects-?/, '').replace(/-/g, '/') || '~';
+        const projName = projectShort(topProject);
         insights.push({
           id: 'project-dominance',
           type: 'info',
@@ -682,15 +640,15 @@ function generateInsights(sessions, allPrompts, totals) {
     const shortSessions = sessions.filter(s => s.queryCount >= 3 && s.queryCount <= 15);
     const longSessions2 = sessions.filter(s => s.queryCount > 80);
     if (shortSessions.length >= 3 && longSessions2.length >= 2) {
-      const shortAvg = Math.round(shortSessions.reduce((s, ses) => s + ses.totalTokens / ses.queryCount, 0) / shortSessions.length);
-      const longAvg = Math.round(longSessions2.reduce((s, ses) => s + ses.totalTokens / ses.queryCount, 0) / longSessions2.length);
-      const ratio = (longAvg / Math.max(shortAvg, 1)).toFixed(1);
+      const shortAvg = shortSessions.reduce((s, ses) => s + ses.cost / ses.queryCount, 0) / shortSessions.length;
+      const longAvg = longSessions2.reduce((s, ses) => s + ses.cost / ses.queryCount, 0) / longSessions2.length;
+      const ratio = (shortAvg > 0 ? longAvg / shortAvg : 0).toFixed(1);
       if (ratio >= 2) {
         insights.push({
           id: 'conversation-efficiency',
           type: 'warning',
           title: `Each message costs ${ratio}x more in long conversations`,
-          description: `In your short conversations (under 15 messages), each message costs ~${fmt(shortAvg)} tokens. In your long ones (80+ messages), each message costs ~${fmt(longAvg)} tokens. That is ${ratio}x more per message, because Claude re-reads the entire history every turn.`,
+          description: `In your short conversations (under 15 messages), each message costs ~$${shortAvg.toFixed(3)}. In your long ones (80+ messages), each message costs ~$${longAvg.toFixed(3)}. That is ${ratio}x more per message, because Claude re-reads the entire history every turn.`,
           action: 'This is the single biggest lever for reducing token usage. Start fresh conversations more often. A 5-conversation workflow costs far less than one 500-message marathon.',
         });
       }
@@ -730,26 +688,26 @@ function generateInsights(sessions, allPrompts, totals) {
   }
 
   // 12. Smart /clear suggestion based on inflection points
-  const qualifyingSessions = sessions.map(mainQueries).filter(queries => queries.length >= 10);
+  // A turn is a prompt you typed with all its responses.
+  const qualifyingSessions = sessions.map(mainTurns).filter(turns => turns.length >= 10);
   if (qualifyingSessions.length >= 3) {
     const inflections = [];
-    for (const queries of qualifyingSessions) {
+    for (const turns of qualifyingSessions) {
       // Compute baseline: avg cost of first 5 turns
-      const baselineSlice = queries.slice(0, 5);
-      const baselineCost = baselineSlice.reduce((sum, q) => sum + (q.cost || 0), 0) / baselineSlice.length;
+      const baselineCost = turns.slice(0, 5).reduce((sum, t) => sum + t.cost, 0) / 5;
       if (baselineCost <= 0) continue;
 
       // Find inflection: rolling 3-turn avg exceeds 2x baseline
       let inflectionTurn = null;
-      for (let i = 2; i < queries.length; i++) {
-        const windowCost = ((queries[i].cost || 0) + (queries[i - 1].cost || 0) + (queries[i - 2].cost || 0)) / 3;
+      for (let i = 2; i < turns.length; i++) {
+        const windowCost = (turns[i].cost + turns[i - 1].cost + turns[i - 2].cost) / 3;
         if (windowCost > baselineCost * 2) {
           inflectionTurn = i - 1; // 0-indexed turn where it starts
           break;
         }
       }
       if (inflectionTurn !== null) {
-        const laterCost = queries.slice(inflectionTurn).reduce((s, q) => s + (q.cost || 0), 0) / (queries.length - inflectionTurn);
+        const laterCost = turns.slice(inflectionTurn).reduce((s, t) => s + t.cost, 0) / (turns.length - inflectionTurn);
         inflections.push({ turn: inflectionTurn, multiplier: laterCost / baselineCost });
       }
     }
@@ -773,11 +731,25 @@ function generateInsights(sessions, allPrompts, totals) {
   return insights;
 }
 
+// Token counts as 1.2B, 3.4M, 56K or 7.8K.
 function fmt(n) {
+  if (n == null || isNaN(n)) return '0';
+  if (n >= 1_000_000_000) return (n / 1_000_000_000).toFixed(1) + 'B';
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
   if (n >= 10_000) return (n / 1_000).toFixed(0) + 'K';
   if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
   return n.toLocaleString();
+}
+
+// A project folder's name without the home and usual parent folders: -Users-ada-Desktop-Projects-my-app is my-app.
+function projectShort(p) {
+  // Strip the leading dash (macOS, Linux) or drive prefix (Windows, e.g. D-- or C--)
+  let s = p.replace(/^(?:[A-Za-z]-)?-/, '');
+  // Iteratively strip known parent directory segments
+  const known = /^(?:Users|home|user)-[^-]+-|^(?:GitHub|GitLab|git|Projects|projects|workspace|Workspace|Desktop|Documents|source|src|dev|Dev|code|Code|repos|Repos)-/;
+  let prev;
+  do { prev = s; s = s.replace(known, ''); } while (s !== prev && s.length > 0);
+  return s || p;
 }
 
 // Leaderboard scores: tokens and estimated cost over the last 30 days. Claude Code deletes transcripts after
@@ -835,7 +807,7 @@ function parseCsv(text) {
 }
 
 // Per-person totals from the spend report:
-// { products, unpricedModels, people: [{ emails, former, tokens, cost, spend, requests, byProduct }] }.
+// { products, unpricedModels, people: [{ emails, former, tokens, cost, spend, byProduct }] }.
 // Addresses with the same name before the @ are one person, so a company's two domains (name@old.com and
 // name@new.com) combine; emails lists every address combined. former is true when the report marks every one
 // of a person's addresses as no longer a member; the page leaves them out unless asked to include them.
@@ -852,7 +824,6 @@ function teamBoardFromCsv(text) {
     product: col(n => /\bproduct\b/.test(n)),
     prompt: col(n => /\b(prompt|input)\b.*\btokens?\b/.test(n)),
     completion: col(n => /\b(completion|output)\b.*\btokens?\b/.test(n)),
-    requests: col(n => /\brequests?\b/.test(n)),
     spend: col(n => /\bnet\b.*\b(spend|cost)\b/.test(n)),
     model: col(n => n === 'model'),
     uncached: col(n => /\buncached\b/.test(n)),
@@ -891,13 +862,12 @@ function teamBoardFromCsv(text) {
     }, {}, false) : null;
     if (model && !priced && tokens > 0) unpriced.add(model);
     const id = idOf(email);
-    const p = people.get(id) || { emails: [], former: c.current >= 0, tokens: 0, cost: 0, spend: 0, requests: 0, byProduct: {} };
+    const p = people.get(id) || { emails: [], former: c.current >= 0, tokens: 0, cost: 0, spend: 0, byProduct: {} };
     if (!p.emails.includes(email)) p.emails.push(email);
     if (c.current >= 0 && String(row[c.current]).trim().toLowerCase() !== 'false') p.former = false; // a member on any address
     p.tokens += tokens;
     p.cost += priced ? priced.cost : 0;
     p.spend += num(row, c.spend);
-    p.requests += num(row, c.requests);
     p.byProduct[product] = (p.byProduct[product] || 0) + tokens;
     people.set(id, p);
     productTokens.set(product, (productTokens.get(product) || 0) + tokens);
@@ -918,6 +888,9 @@ function periodFromFileName(name) {
   return m && m[1] <= m[2] ? { from: m[1], to: m[2] } : null;
 }
 
-const api = { buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom, parseCsv, teamBoardFromCsv, periodFromFileName };
+const api = {
+  buildReport, lastDays, sessionFile, priceUsage, extractSessionData, scoresFrom, parseCsv, teamBoardFromCsv, periodFromFileName,
+  fmt, projectShort, promptTurns,
+};
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.ClaudeSpendReport = api;

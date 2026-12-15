@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const path = require('path');
 
 function createServer() {
@@ -26,9 +27,14 @@ function createServer() {
     }
   };
 
-  // Only this machine's dashboard may call the API. The Host check blocks DNS rebinding.
+  // Only the dashboard the CLI opened may call the API. The Host check blocks DNS rebinding, and the token in the
+  // URL it opens (?t=) keeps out other accounts on this computer and other websites, which can reach 127.0.0.1 too.
+  const token = crypto.randomBytes(16).toString('hex');
+  app.locals.token = token;
   app.use('/api', (req, res, next) => {
-    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return res.status(403).json({ error: 'Forbidden' });
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '') || req.query.t !== token) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     next();
   });
 

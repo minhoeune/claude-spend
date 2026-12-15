@@ -22,6 +22,8 @@ test('matches models by exact ID, with or without date suffix', () => {
   near(priceUsage('claude-opus-4-20250514', usage).cost, 15);
   near(priceUsage('claude-sonnet-4-5-20250929', usage).cost, 3);
   near(priceUsage('claude-3-5-haiku-20241022', usage).cost, 0.8);
+  near(priceUsage('us.anthropic.claude-opus-4-6-v1', usage).cost, 5); // Bedrock IDs end in a version
+  near(priceUsage('anthropic.claude-sonnet-4-5-20250929-v1:0', usage).cost, 3);
   assert.strictEqual(priceUsage('claude-opus-9', usage), null);
 });
 
@@ -55,4 +57,36 @@ test('counts each API response once and keeps tools from every content block', (
   assert.deepStrictEqual(queries.map(q => q.userPrompt), ['yes', null, 'yes']);
   // Same responses in another file (a resumed session) are not counted again
   assert.strictEqual(extractSessionData(entries, { seen }).length, 0);
+});
+
+test('counts a prompt typed while Claude works, and skips the summary written after compacting', () => {
+  let n = 0;
+  const reply = () => ({ type: 'assistant', requestId: 'r' + ++n, message: { id: 'm' + n, model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: [] } });
+  const entries = [
+    { type: 'user', message: { role: 'user', content: 'fix the failing test' } },
+    reply(),
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result' }] } },
+    { type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: 'also update the changelog' } },
+    reply(),
+    { type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'task-notification' }, prompt: 'a background task finished' } },
+    reply(),
+    { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation.' } },
+    reply(),
+  ];
+  assert.deepStrictEqual(extractSessionData(entries).map(q => q.userPrompt), ['fix the failing test', 'also update the changelog', null, null]);
+});
+
+test('counts advisor calls, which the top-level usage leaves out, at the advisor model prices', () => {
+  // Shaped like the advisor tool docs: the top-level usage covers only the executor's own iterations
+  const usage = {
+    input_tokens: 1760, cache_read_input_tokens: 412, output_tokens: 531,
+    iterations: [
+      { type: 'message', input_tokens: 412, output_tokens: 89 },
+      { type: 'advisor_message', model: 'claude-opus-5-5', input_tokens: 823, output_tokens: 1612 },
+      { type: 'message', input_tokens: 1348, cache_read_input_tokens: 412, output_tokens: 442 },
+    ],
+  };
+  const queries = extractSessionData([{ type: 'assistant', requestId: 'r1', message: { id: 'm1', model: 'claude-sonnet-5-5', usage, content: [] } }]);
+  assert.deepStrictEqual(queries.map(q => [q.model, q.totalTokens]), [['claude-sonnet-5-5', 2703], ['claude-opus-5-5', 2435]]);
+  near(queries[1].cost, (823 * 4 + 1612 * 20) / 1e6); // Opus 5.5: $4 in, $20 out
 });
