@@ -376,7 +376,7 @@
     overflow: hidden;
   }
   .prompt-row {
-    display: grid; grid-template-columns: 36px 1fr auto;
+    display: grid; grid-template-columns: 36px minmax(0, 1fr) auto;
     gap: 14px; padding: 16px 24px; align-items: start;
     border-bottom: 1px solid var(--border);
     cursor: pointer; transition: background 0.15s;
@@ -392,7 +392,7 @@
   .prompt-row:nth-child(2) .prompt-rank { background: var(--gradient-teal); color: white; }
   .prompt-row:nth-child(3) .prompt-rank { background: var(--gradient-warm); color: white; }
   .prompt-text {
-    font-size: 14px; font-weight: 500; line-height: 1.5;
+    font-size: 14px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden;
   }

@@ -91,8 +91,10 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
     const userMessage = queued ? { role: 'user', content: entry.attachment.prompt } : entry.type === 'user' ? entry.message : null;
     if (!isSubagent && userMessage?.role === 'user') {
       const content = userMessage.content;
-      // isCompactSummary: the summary Claude Code writes after compacting, not something you typed
-      if (entry.isMeta || entry.isCompactSummary) continue;
+      // isCompactSummary: the summary Claude Code writes after compacting, not something you typed. A message whose
+      // origin is not a person, such as a background task's notification, is not a prompt either: the work after it
+      // stays with the prompt in progress.
+      if (entry.isMeta || entry.isCompactSummary || (entry.origin && entry.origin.kind !== 'human')) continue;
       if (typeof content === 'string' && (
         content.startsWith('<local-command') ||
         content.startsWith('<command-name')

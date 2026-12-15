@@ -59,7 +59,7 @@ test('counts each API response once and keeps tools from every content block', (
   assert.strictEqual(extractSessionData(entries, { seen }).length, 0);
 });
 
-test('counts a prompt typed while Claude works, and skips the summary written after compacting', () => {
+test('counts a prompt typed while Claude works, and skips compaction summaries and task notifications', () => {
   let n = 0;
   const reply = () => ({ type: 'assistant', requestId: 'r' + ++n, message: { id: 'm' + n, model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: [] } });
   const entries = [
@@ -72,8 +72,10 @@ test('counts a prompt typed while Claude works, and skips the summary written af
     reply(),
     { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation.' } },
     reply(),
+    { type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>a background task finished</task-notification>' } },
+    reply(),
   ];
-  assert.deepStrictEqual(extractSessionData(entries).map(q => q.userPrompt), ['fix the failing test', 'also update the changelog', null, null]);
+  assert.deepStrictEqual(extractSessionData(entries).map(q => q.userPrompt), ['fix the failing test', 'also update the changelog', null, null, null]);
 });
 
 test('counts advisor calls, which the top-level usage leaves out, at the advisor model prices', () => {
