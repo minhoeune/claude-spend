@@ -289,19 +289,18 @@ async function buildReport(files, history = []) {
 // Each prompt you typed with every response that followed it until the next prompt (tool calls, subagents):
 // { prompt, date, model, inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, totalTokens, cost,
 // continuations }. date is the prompt's own day, model the one most of its responses used, and continuations the
-// number of responses after the first. Responses before the first prompt are left out.
+// number of responses after the first. Responses before the first prompt (such as a transcript that continues
+// earlier work) form a first turn whose prompt is null, so the turns add up to the whole conversation.
 function promptTurns(queries) {
   const turns = [];
   let t = null;
   for (const q of queries) {
-    if (q.userPrompt) {
-      t = { prompt: q.userPrompt, date: localDate(q.userTimestamp || q.assistantTimestamp), models: {},
+    if (q.userPrompt || !t) {
+      t = { prompt: q.userPrompt || null, date: localDate(q.userTimestamp || q.assistantTimestamp), models: {},
         inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, continuations: 0 };
       turns.push(t);
-    } else if (t) {
-      t.continuations++;
     } else {
-      continue;
+      t.continuations++;
     }
     t.inputTokens += q.inputTokens;
     t.outputTokens += q.outputTokens;
@@ -352,7 +351,7 @@ function summarize(rawSessions, warnings = []) {
 
     // Each prompt with every response that followed it, for "most expensive prompts"
     for (const t of promptTurns(queries)) {
-      if (t.totalTokens > 0) allPrompts.push({ ...t, prompt: t.prompt.substring(0, 300), date: t.date || date, sessionId });
+      if (t.prompt && t.totalTokens > 0) allPrompts.push({ ...t, prompt: t.prompt.substring(0, 300), date: t.date || date, sessionId });
     }
 
     sessions.push({
@@ -490,7 +489,7 @@ function generateInsights(sessions, allPrompts, totals) {
   // 2. Long conversations getting more expensive over time (main thread only: subagents have their own context).
   // Measured per prompt you typed, with all its responses, and by cost: most re-read tokens are cheap cache reads.
   const mainQueries = s => s.queries.filter(q => !q.isSubagent);
-  const mainTurns = s => promptTurns(mainQueries(s));
+  const mainTurns = s => promptTurns(mainQueries(s)).filter(t => t.prompt);
   const longSessions = sessions.map(s => ({ s, turns: mainTurns(s) })).filter(x => x.turns.length >= 10);
   if (longSessions.length > 0) {
     const growthData = longSessions.map(({ s, turns }) => {

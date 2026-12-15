@@ -132,16 +132,26 @@ test('groups responses under the prompt they answer, dated by the prompt, with i
   const q = (userPrompt, model, tokens, cost, time) =>
     ({ userPrompt, userTimestamp: userPrompt ? time : null, assistantTimestamp: time, model, inputTokens: tokens, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: tokens, cost });
   const turns = promptTurns([
-    q(null, 'claude-opus-5-5', 5, 1, '2026-12-01T10:00:00'), // before the first prompt: left out
+    q(null, 'claude-opus-5-5', 5, 1, '2026-12-01T09:59:00'), // before the first prompt: a turn of its own
     q('fix the test', 'claude-haiku-5-5', 10, 1, '2026-12-01T10:00:00'),
     q(null, 'claude-opus-5-5', 10, 2, '2026-12-01T10:01:00'),
     q(null, 'claude-opus-5-5', 10, 3, '2026-12-01T10:02:00'),
     q('ship it', 'claude-opus-5-5', 1, null, '2026-12-03T10:00:00'),
   ]);
   assert.deepStrictEqual(turns.map(t => [t.prompt, t.date, t.model, t.inputTokens, t.totalTokens, t.cost, t.continuations]), [
+    [null, '2026-12-01', 'claude-opus-5-5', 5, 5, 1, 0],
     ['fix the test', '2026-12-01', 'claude-opus-5-5', 30, 30, 6, 2],
     ['ship it', '2026-12-03', 'claude-opus-5-5', 1, 1, 0, 0],
   ]);
+});
+
+test('keeps responses before the first prompt in the turns, but not in top prompts', async () => {
+  // A transcript that starts with responses, such as one that continues earlier work
+  const report = await buildReport([file('s1', turnEntries([['earlier', [write10k, write10k]], ['fix it', [write10k]]]).slice(1))]);
+  const turns = promptTurns(report.sessions[0].queries);
+  assert.deepStrictEqual(turns.map(t => [t.prompt, t.continuations]), [[null, 1], ['fix it', 0]]);
+  assert.strictEqual(turns.reduce((sum, t) => sum + t.totalTokens, 0), report.sessions[0].totalTokens);
+  assert.deepStrictEqual(report.topPrompts.map(p => p.prompt), ['fix it']);
 });
 
 test('ranks top prompts by cost and dates each by its own prompt', async () => {

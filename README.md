@@ -29,7 +29,7 @@ That's it. Opens a dashboard in your browser. (`npx claude-spend` runs the origi
 
 ### As a Claude artifact
 
-The same dashboard is also published as a claude.ai artifact, for people in the artifact owner's organization. Nothing needs to be installed. Open the artifact and choose your `.claude` folder. On a Mac, press Cmd+Shift+G in the file picker, type `~/.claude` and press Return. The browser reads the files in that tab and uploads nothing.
+The same dashboard is also published as a claude.ai artifact, for people in the artifact owner's organization. Nothing needs to be installed. Open the artifact and choose the `projects` folder inside your `.claude` folder. On a Mac, press Cmd+Shift+G in the file picker, type `~/.claude/projects` and press Return. The page needs only that folder, so your settings and sign-in files stay out of it. Conversation names then come from the transcripts rather than `~/.claude/history.jsonl`; choosing the whole `.claude` folder still works. The browser reads the files in that tab and uploads nothing.
 
 The artifact is published from `src/public/index.html` and `src/report.js`. After changing either file, publish the artifact again. The page detects where it runs: on `127.0.0.1` it loads data from the CLI, and anywhere else it shows the folder picker and the leaderboard.
 

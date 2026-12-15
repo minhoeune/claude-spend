@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Claude Spend</title>
-<meta name="claude:search" content="A dashboard of your own Claude Code token usage and estimated API-equivalent cost. Choose your .claude folder and the page reads its transcripts in the browser, then charts tokens per day and per model, lists your most expensive prompts and conversations, and gives tips. An opt-in leaderboard ranks colleagues by tokens or cost over the last 30 days, and a team section shows per-person usage from an uploaded claude.ai analytics spend report.">
+<meta name="claude:search" content="A dashboard of your own Claude Code token usage and estimated API-equivalent cost. Choose your Claude Code projects folder and the page reads its transcripts in the browser, then charts tokens per day and per model, lists your most expensive prompts and conversations, and gives tips. An opt-in leaderboard ranks colleagues by tokens or cost over the last 30 days, and a team section shows per-person usage from an uploaded claude.ai analytics spend report.">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
@@ -526,6 +526,7 @@
     display: flex; align-items: center; justify-content: center;
   }
   .query-prompt { font-size: 14px; font-weight: 500; line-height: 1.5; word-break: break-word; }
+  .query-prompt.no-prompt { color: var(--text-tertiary); font-style: italic; font-weight: 400; }
   .query-tokens-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .query-tokens-col .total { font-family: var(--mono); font-size: 14px; font-weight: 700; }
   .query-tokens-col .detail { font-size: 12px; color: var(--text-tertiary); font-weight: 500; }
@@ -670,10 +671,10 @@
 <div id="picker" class="picker-screen" style="display:none">
   <div class="picker">
     <h2 class="hero-title">See where your Claude Code tokens go</h2>
-    <p>Choose your Claude Code folder, <code>.claude</code>, in your home folder:</p>
+    <p>Choose the <code>projects</code> folder inside your Claude Code folder, <code>.claude</code>, in your home folder. The page needs nothing else, so your settings and sign-in files stay out of it:</p>
     <ol>
       <li>Click <strong>Choose folder</strong>.</li>
-      <li>On a Mac, press <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd>, type <code>~/.claude</code> and press <kbd>Return</kbd>. On Windows, paste <code>%USERPROFILE%\.claude</code> into the address bar and press <kbd>Enter</kbd>.</li>
+      <li>On a Mac, press <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd>, type <code>~/.claude/projects</code> and press <kbd>Return</kbd>. On Windows, paste <code>%USERPROFILE%\.claude\projects</code> into the address bar and press <kbd>Enter</kbd>.</li>
       <li>Click <strong>Upload</strong> or <strong>Select</strong>.</li>
     </ol>
     <p style="margin:24px 0"><label class="btn-download">Choose folder<input type="file" id="folderInput" webkitdirectory multiple style="position:absolute;opacity:0;width:1px;height:1px"></label></p>
@@ -1140,7 +1141,7 @@ async function readPickedFolder(fileList) {
       return parseJSONL(await file.text());
     } });
   }
-  if (files.length === 0) return showPicker('No Claude Code transcripts found there. Choose the .claude folder in your home folder.');
+  if (files.length === 0) return showPicker('No Claude Code transcripts found there. Choose the projects folder inside .claude in your home folder.');
   let report;
   try {
     // history.jsonl only names the sessions, and Claude Code adds to it with every prompt: if it changed, go on without it
@@ -1772,7 +1773,7 @@ function openDrilldown(sessionId) {
     const cached = q.cacheReadTokens || 0;
     return `<div class="query-item">
       <div class="query-num">${i + 1}</div>
-      <div class="query-prompt">${escapeHtml(q.prompt.substring(0, 500))}</div>
+      ${q.prompt ? `<div class="query-prompt">${escapeHtml(q.prompt.substring(0, 500))}</div>` : '<div class="query-prompt no-prompt">Responses before your first prompt</div>'}
       <div class="query-tokens-col">
         <div class="total">${fmt(q.totalTokens)}</div>
         <div class="detail">${fmt(q.inputTokens + q.cacheCreationTokens)} in / ${fmt(cached)} cached / ${fmt(q.outputTokens)} out${cont}</div>
