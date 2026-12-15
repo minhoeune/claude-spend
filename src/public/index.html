@@ -17,7 +17,7 @@
     --white: #FFFFFF;
     --text: #0F172A;
     --text-secondary: #475569;
-    --text-tertiary: #94A3B8;
+    --text-tertiary: #64748B;
     --border: rgba(0,0,0,0.06);
     --border-strong: rgba(0,0,0,0.1);
 
@@ -144,9 +144,6 @@
     transition: box-shadow 0.2s, transform 0.2s;
   }
   .stat-card:hover { box-shadow: var(--shadow-md); }
-  .stat-card .accent-bar {
-    position: absolute; top: 0; left: 0; right: 0; height: 3px;
-  }
   .stat-label {
     font-size: 12px; font-weight: 600; color: var(--text-tertiary);
     text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;
@@ -197,7 +194,8 @@
     border: 6px solid transparent;
     border-top-color: var(--text);
   }
-  .has-tooltip:hover .tooltip {
+  /* Keyboard focus only: a mouse click must not pin a tooltip open. */
+  .has-tooltip:hover .tooltip, .has-tooltip:focus-visible .tooltip {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
@@ -229,7 +227,6 @@
     flex-shrink: 0;
   }
 
-  /* Token explainer */
   /* ---- SECTION HEADINGS ---- */
   .section-header {
     display: flex; align-items: center; gap: 10px;
@@ -252,18 +249,19 @@
     padding: 14px 20px; margin-bottom: 8px;
     border: 1px solid var(--border);
     box-shadow: var(--shadow-sm);
-    cursor: pointer; transition: box-shadow 0.2s;
+    transition: box-shadow 0.2s;
   }
   .insight-card:hover { box-shadow: var(--shadow-md); }
   .insight-top {
     display: flex; align-items: center; gap: 12px;
+    cursor: pointer; list-style: none;
   }
   .insight-arrow {
     margin-left: auto; flex-shrink: 0;
     width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
     color: var(--text-tertiary); transition: transform 0.25s ease;
   }
-  .insight-card.expanded .insight-arrow { transform: rotate(180deg); }
+  .insight-card[open] .insight-arrow { transform: rotate(180deg); }
   .insight-indicator {
     width: 28px; height: 28px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
@@ -273,11 +271,6 @@
   .insight-card.info .insight-indicator { background: linear-gradient(135deg, #E0E7FF, #C7D2FE); }
   .insight-card.neutral .insight-indicator { background: linear-gradient(135deg, #F1F5F9, #E2E8F0); }
   .insight-title { font-size: 14px; font-weight: 700; line-height: 1.4; }
-  .insight-oneliner { font-size: 13px; color: var(--text-secondary); margin-left: auto; white-space: nowrap; font-weight: 500; }
-  .insight-expand {
-    max-height: 0; overflow: hidden; transition: max-height 0.3s ease;
-  }
-  .insight-card.expanded .insight-expand { max-height: 300px; }
   .insight-detail {
     font-size: 13px; color: var(--text-secondary); line-height: 1.65;
     padding: 12px 0 4px 40px;
@@ -304,8 +297,9 @@
   }
   .how-tokens-toggle {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 18px 24px; cursor: pointer; user-select: none;
+    padding: 18px 24px; cursor: pointer; user-select: none; list-style: none;
   }
+  .how-tokens-toggle::-webkit-details-marker, .insight-top::-webkit-details-marker { display: none; }
   .how-tokens-toggle:hover { background: rgba(0,0,0,0.015); }
   .how-tokens-toggle h3 {
     font-size: 13px; font-weight: 700; color: var(--text-tertiary);
@@ -314,14 +308,8 @@
   .how-tokens-arrow {
     color: var(--text-tertiary); transition: transform 0.2s;
   }
-  .how-tokens.expanded .how-tokens-arrow { transform: rotate(180deg); }
-  .how-tokens-body {
-    max-height: 0; overflow: hidden; transition: max-height 0.35s ease;
-    padding: 0 24px;
-  }
-  .how-tokens.expanded .how-tokens-body {
-    max-height: 800px; padding: 0 24px 24px;
-  }
+  .how-tokens[open] .how-tokens-arrow { transform: rotate(180deg); }
+  .how-tokens-body { padding: 0 24px 24px; }
   .how-tokens-body p {
     font-size: 13.5px; line-height: 1.7; color: var(--text-secondary); margin: 0 0 20px;
   }
@@ -337,13 +325,13 @@
     padding: 6px 0; font-size: 13px; color: var(--text-secondary);
   }
   .step-label {
-    font-weight: 600; color: var(--text-primary); min-width: 80px; flex-shrink: 0;
+    font-weight: 600; color: var(--text); min-width: 80px; flex-shrink: 0;
   }
   .step-desc { flex: 1; }
   .step-tokens { font-weight: 600; white-space: nowrap; }
   .how-tokens-total {
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
-    font-size: 13px; font-weight: 600; color: var(--text-primary);
+    font-size: 13px; font-weight: 600; color: var(--text);
   }
   .how-tokens-types { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
   .how-tokens-type {
@@ -363,6 +351,7 @@
   }
 
   .chart-card {
+    min-width: 0; /* lets the charts shrink when the window does */
     background: var(--white); border-radius: var(--radius);
     padding: 24px; border: 1px solid var(--border);
     box-shadow: var(--shadow-sm);
@@ -422,49 +411,7 @@
   }
   .prompt-tokens .sub { font-size: 11px; color: var(--text-tertiary); font-weight: 500; margin-top: 2px; }
 
-  /* ---- PROJECTS ---- */
-  .projects-section { margin-bottom: 32px; }
-
-  /* Project accordion */
-  .proj-chevron {
-    width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
-    color: var(--text-tertiary); transition: transform 0.25s ease; flex-shrink: 0;
-  }
-  .proj-row { cursor: pointer; }
-  .proj-row:hover td { background: #FAFBFF; }
-  .proj-row.expanded .proj-chevron { transform: rotate(90deg); }
-  .proj-drawer td { padding: 0; border-bottom: 1px solid var(--border); }
-  .proj-drawer-inner { max-height: 0; overflow: hidden; transition: max-height 0.35s ease; background: #FAFBFC; }
-  .proj-drawer.open .proj-drawer-inner { max-height: 600px; }
-  .proj-drawer-content { padding: 12px 16px 16px; }
-  .drawer-prompt-list { display: flex; flex-direction: column; gap: 8px; }
-  .drawer-prompt-row {
-    display: grid; grid-template-columns: 24px 1fr auto;
-    gap: 10px; padding: 10px 14px; align-items: start;
-    background: white; border: 1px solid var(--border); border-radius: 10px;
-    cursor: pointer; transition: box-shadow 0.15s;
-  }
-  .drawer-prompt-row:hover { box-shadow: var(--shadow-md); }
-  .drawer-rank {
-    width: 20px; height: 20px; border-radius: 6px;
-    background: var(--bg); display: flex; align-items: center; justify-content: center;
-    font-size: 11px; font-weight: 700; color: var(--text-secondary); flex-shrink: 0;
-  }
-  .drawer-prompt-text {
-    font-size: 13px; font-weight: 500; line-height: 1.5;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    word-break: break-word;
-  }
-  .drawer-prompt-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 5px; }
-  .tool-chip {
-    background: var(--bg); border: 1px solid var(--border-strong);
-    padding: 1px 7px; border-radius: 6px; font-size: 10px; font-weight: 600;
-    color: var(--text-secondary); white-space: nowrap;
-  }
-  .drawer-tokens { text-align: right; white-space: nowrap; }
-  .drawer-tokens .value { font-family: var(--mono); font-size: 14px; font-weight: 700; }
-  .drawer-tokens .sub { font-size: 11px; color: var(--text-tertiary); font-weight: 500; margin-top: 2px; }
-  .drawer-empty { text-align: center; padding: 20px; color: var(--text-tertiary); font-size: 13px; font-weight: 500; }
+  .empty-note { text-align: center; padding: 20px; color: var(--text-tertiary); font-size: 13px; font-weight: 500; }
 
   /* ---- SESSIONS ---- */
   .sessions-section { margin-bottom: 40px; }
@@ -487,6 +434,10 @@
     border: 1px solid var(--border); box-shadow: var(--shadow-sm);
     overflow: visible;
   }
+  /* In narrow windows the sessions table scrolls inside its card. The last column's tooltip opens to the left. */
+  #usageTab .sessions-card { overflow-x: auto; }
+  .sessions-table th:last-child .tooltip { left: auto; right: 0; transform: none; }
+  .sessions-table th:last-child .tooltip::after { left: auto; right: 20px; }
   .sessions-table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .sessions-table th {
     text-align: left; padding: 12px 16px;
@@ -503,6 +454,7 @@
   }
   .sessions-table tbody tr { cursor: pointer; transition: background 0.1s; }
   .sessions-table tbody tr:hover td { background: #FAFBFF; }
+  .sessions-table tbody tr:focus-visible, .sessions-table th:focus-visible, .prompt-row:focus-visible { outline: 2px solid var(--indigo); outline-offset: -2px; }
   .sessions-table tbody tr:last-child td { border-bottom: none; }
   .prompt-preview {
     max-width: 340px; overflow: hidden; text-overflow: ellipsis;
@@ -518,41 +470,19 @@
     font-size: 12px; font-weight: 600;
     transition: box-shadow 0.15s;
   }
-  .model-badge:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
   /* Contrast-corrected badge colors (WCAG AA compliant) */
   .model-opus { background: #EEF2FF; color: #3730A3; }
   .model-sonnet { background: #ECFDF5; color: #047857; }
   .model-haiku { background: #FFF7ED; color: #C2410C; }
+  .model-fable { background: #FDF2F8; color: #9D174D; }
+  .model-mythos { background: #F0F9FF; color: #075985; }
   .model-unknown { background: #F1F5F9; color: #475569; }
   .model-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
   .model-opus .model-dot { background: #4F46E5; }
   .model-sonnet .model-dot { background: #10B981; }
   .model-haiku .model-dot { background: #F97316; }
-  /* Sub-line pills in project rows — compact variant */
-  .model-pills {
-    list-style: none; padding: 0; margin: 5px 0 0;
-    display: flex; flex-wrap: wrap; gap: 4px;
-  }
-  .model-pills li { display: flex; }
-  .model-pills .model-badge {
-    padding: 2px 8px; font-size: 11px; border-radius: 10px;
-  }
-  /* Screen-reader-only label (WCAG 2.1 compliant) */
-  .sr-only {
-    position: absolute; width: 1px; height: 1px; padding: 0;
-    margin: -1px; overflow: hidden; clip: rect(0,0,0,0);
-    white-space: nowrap; border-width: 0;
-  }
-  /* Inline ↓in ↑out token pair inside a model badge */
-  .token-detail {
-    display: inline-flex; align-items: center; gap: 2px;
-    font-size: 10px; font-weight: 600; opacity: 0.9;
-  }
-  /* Project name styled as path */
-  .proj-name {
-    font-weight: 600; font-size: 13px;
-    font-family: var(--mono); letter-spacing: -0.2px; color: var(--text);
-  }
+  .model-fable .model-dot { background: #DB2777; }
+  .model-mythos .model-dot { background: #0284C7; }
   .date-cell { white-space: nowrap; color: var(--text-secondary); font-weight: 500; }
   .project-tag {
     font-size: 11px; color: var(--text-tertiary); display: block;
@@ -596,7 +526,6 @@
     display: flex; align-items: center; justify-content: center;
   }
   .query-prompt { font-size: 14px; font-weight: 500; line-height: 1.5; word-break: break-word; }
-  .query-prompt.no-prompt { color: var(--text-tertiary); font-style: italic; font-weight: 400; }
   .query-tokens-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .query-tokens-col .total { font-family: var(--mono); font-size: 14px; font-weight: 700; }
   .query-tokens-col .detail { font-size: 12px; color: var(--text-tertiary); font-weight: 500; }
@@ -619,7 +548,7 @@
 
   /* ---- TABS / LEADERBOARD ---- */
   .tabs { display: flex; gap: 8px; margin-bottom: 24px; }
-  .tab-btn[aria-selected="true"], .tab-btn[aria-pressed="true"] {
+  .tab-btn[aria-pressed="true"] {
     border-color: var(--indigo); color: var(--indigo); background: rgba(99,102,241,0.06);
   }
   .lb-panel { padding: 20px; margin-bottom: 20px; }
@@ -665,17 +594,13 @@
   .warnings-banner ul { margin: 4px 0 0 16px; padding: 0; }
   .warnings-banner li { margin-bottom: 2px; }
 
-  /* Share card overlay */
+  /* Share card dialog. The padding sits inside, so a click on the dialog itself is a click on the backdrop. */
   .share-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.5);
-    display: none; align-items: center; justify-content: center; z-index: 1000;
-    backdrop-filter: blur(4px);
+    margin: auto; border: none; padding: 0; width: 90%; max-width: 680px;
+    background: var(--white); color: var(--text); border-radius: var(--radius); box-shadow: var(--shadow-lg);
   }
-  .share-overlay.open { display: flex; }
-  .share-modal {
-    background: var(--white); border-radius: var(--radius); padding: 24px;
-    max-width: 680px; width: 90%; box-shadow: var(--shadow-lg);
-  }
+  .share-overlay::backdrop { background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
+  .share-modal { padding: 24px; }
   .share-modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 16px; }
   .share-modal canvas { width: 100%; border-radius: 8px; border: 1px solid var(--border); }
   .share-actions { display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end; }
@@ -709,8 +634,6 @@
   .team-mix span { height: 100%; }
   .team-mix-wrap { display: block; padding: 8px 0; outline: none; }
   .team-mix-wrap:focus-visible .team-mix { outline: 2px solid var(--indigo); outline-offset: 3px; }
-  /* Keyboard focus only: a mouse click must not pin the breakdown open. */
-  .team-mix-wrap:focus-visible .tooltip { opacity: 1; transform: translateX(-50%) translateY(0); }
   .team-mix-wrap .tooltip { max-width: 320px; }
   .team-tip-head { font-weight: 700; margin-bottom: 8px; }
   .team-breakdown { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
@@ -764,7 +687,7 @@
 
   <!-- Privacy notice -->
   <div class="privacy-notice animate" id="privacyNotice">
-    &#128274; All data stays on your machine. Nothing is sent anywhere.
+    &#128274; Your data stays on your machine. The page only loads its font from Google Fonts.
   </div>
 
   <!-- Warnings banner -->
@@ -791,9 +714,9 @@
     </div>
   </div>
 
-  <div class="tabs" role="tablist" id="tabs">
-    <button class="refresh-btn tab-btn" role="tab" id="tabUsage" aria-selected="true" onclick="showTab('usage')">My usage</button>
-    <button class="refresh-btn tab-btn" role="tab" id="tabLeaderboard" aria-selected="false" onclick="showTab('leaderboard')">Leaderboard</button>
+  <div class="tabs" role="group" aria-label="View" id="tabs">
+    <button class="refresh-btn tab-btn" id="tabUsage" aria-pressed="true" onclick="showTab('usage')">My usage</button>
+    <button class="refresh-btn tab-btn" id="tabLeaderboard" aria-pressed="false" onclick="showTab('leaderboard')">Leaderboard</button>
   </div>
 
   <div id="usageTab">
@@ -809,11 +732,11 @@
   </div>
 
   <!-- How Tokens Work -->
-  <div class="how-tokens animate delay-1">
-    <div class="how-tokens-toggle" onclick="this.parentElement.classList.toggle('expanded')">
+  <details class="how-tokens animate delay-1">
+    <summary class="how-tokens-toggle">
       <h3>How Claude Code tokens work</h3>
-      <div class="how-tokens-arrow"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg></div>
-    </div>
+      <span class="how-tokens-arrow"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg></span>
+    </summary>
     <div class="how-tokens-body">
       <p>Every time you send a message, Claude doesn't just read your latest message. It re-reads your <strong>entire conversation</strong> from the beginning. That's why tokens add up fast.</p>
 
@@ -860,7 +783,7 @@
         <strong>Tip:</strong> Use <code>/clear</code> when switching tasks. It resets the conversation so Claude stops re-reading old context you no longer need.
       </div>
     </div>
-  </div>
+  </details>
 
   <!-- Stats -->
   <div class="stats-row" id="statsRow"></div>
@@ -879,8 +802,8 @@
   <!-- Charts -->
   <div class="charts-grid animate delay-3">
     <div class="chart-card">
-      <h3 class="has-tooltip has-tooltip-below" style="display:inline-block">Tokens per Day<div class="tooltip">How many tokens you used each day, broken down by type and cost.</div></h3>
-      <canvas id="dailyChart"></canvas>
+      <h3 class="has-tooltip has-tooltip-below" style="display:inline-block" tabindex="0">Tokens per Day<div class="tooltip">How many tokens you used each day, broken down by type and cost.</div></h3>
+      <canvas id="dailyChart" role="img"></canvas>
       <div class="legend">
         <div class="legend-item"><div class="legend-dot" style="background:var(--indigo)"></div> Input</div>
         <div class="legend-item"><div class="legend-dot" style="background:var(--rose)"></div> Cache writes</div>
@@ -890,12 +813,11 @@
     </div>
     <div class="chart-card">
       <h3>By Model</h3>
-      <canvas id="modelChart"></canvas>
+      <!-- Sized like the drawn donut, so the default 300px canvas does not narrow the daily chart drawn before it -->
+      <canvas id="modelChart" role="img" width="180" height="180"></canvas>
       <div id="modelLegend" class="legend" style="flex-direction:column; gap:12px; margin-top:20px;"></div>
     </div>
   </div>
-
-  <!-- Projects (temporarily hidden - TODO: fix prompt extraction) -->
 
   <!-- Most Expensive Prompts -->
   <div class="top-prompts animate delay-4">
@@ -903,7 +825,7 @@
       <div class="section-icon" style="background:linear-gradient(135deg,#E0E7FF,#C7D2FE)">
         <svg viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2.5" stroke-linecap="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
       </div>
-      <div class="section-title has-tooltip has-tooltip-below" style="display:inline-flex">Most Expensive Prompts<div class="tooltip">Your top 20 individual messages ranked by how many tokens they used. Short vague messages like "Yes" often rank highest because they trigger long chains of tool calls where Claude tries to figure out what you meant.</div></div>
+      <div class="section-title has-tooltip has-tooltip-below" style="display:inline-flex" tabindex="0">Most Expensive Prompts<div class="tooltip">Your top 20 individual messages ranked by estimated API cost, with every response that followed them. Short vague messages like "Yes" often rank highest because they trigger long chains of tool calls where Claude tries to figure out what you meant.</div></div>
     </div>
     <div class="prompts-card" id="topPromptsList"></div>
   </div>
@@ -915,12 +837,12 @@
         <div id="drilldownTitle" class="drilldown-title"></div>
         <div id="drilldownMeta" class="drilldown-meta"></div>
       </div>
-      <button class="drilldown-close" onclick="closeDrilldown()">&times;</button>
+      <button class="drilldown-close" onclick="closeDrilldown()" aria-label="Close">&times;</button>
     </div>
     <div id="turnChartWrap" style="margin-bottom:20px;display:none">
       <h3 style="font-size:13px;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 2px">Cost per turn</h3>
-      <span style="display:block;font-size:11px;color:var(--text-tertiary);margin:0 0 10px;opacity:0.7">Each dot is one turn (your message + Claude's full response). Y-axis shows API-equivalent cost. You don't pay this on a subscription, but it shows how much work each turn requires.</span>
-      <canvas id="turnCostChart"></canvas>
+      <span style="display:block;font-size:11px;color:var(--text-tertiary);margin:0 0 10px">Each dot is one turn (your message + Claude's full response). Y-axis shows API-equivalent cost. You don't pay this on a subscription, but it shows how much work each turn requires.</span>
+      <canvas id="turnCostChart" role="img"></canvas>
     </div>
     <div id="turnChartInsight" style="display:none;margin-bottom:16px;padding:10px 14px;border-radius:8px;background:linear-gradient(135deg,rgba(245,158,11,0.08),rgba(244,63,94,0.06));border:1px solid rgba(245,158,11,0.15)">
       <div style="font-size:12px;font-weight:600;color:#D97706;margin-bottom:3px" id="turnChartInsightTitle"></div>
@@ -947,10 +869,10 @@
           <tr>
             <th data-sort="date">Date</th>
             <th data-sort="prompt">What you asked</th>
-            <th data-sort="model" class="has-tooltip has-tooltip-below">Model<div class="tooltip">Which AI model was used. Opus is the most capable (and uses more tokens), Sonnet is faster and lighter.</div></th>
+            <th data-sort="model" class="has-tooltip has-tooltip-below">Model<div class="tooltip">Which AI model was used. Fable, Mythos and Opus are the most capable and cost the most per token; Sonnet and Haiku are faster and cheaper.</div></th>
             <th data-sort="queries" style="text-align:right" class="has-tooltip has-tooltip-below">Messages<div class="tooltip">How many back-and-forth messages happened in this conversation, including automatic tool calls Claude made.</div></th>
-            <th data-sort="total" style="text-align:right" class="sorted has-tooltip has-tooltip-below">Total tokens<div class="tooltip">The total number of tokens used in this conversation. Higher means more expensive. Long conversations cost more because Claude re-reads everything each turn.</div></th>
-            <th data-sort="input" style="text-align:right" class="has-tooltip has-tooltip-below">Read<div class="tooltip">Tokens Claude read: your messages, the conversation history, files, and system context. This grows with each message because the full history gets re-sent.</div></th>
+            <th data-sort="total" style="text-align:right" class="sorted has-tooltip has-tooltip-below" aria-sort="descending">Total tokens<div class="tooltip">The total number of tokens used in this conversation. Higher means more expensive. Long conversations cost more because Claude re-reads everything each turn.</div></th>
+            <th data-sort="input" style="text-align:right" class="has-tooltip has-tooltip-below">Read<div class="tooltip">Everything Claude read: your messages, the conversation history, files and system context, whether processed fresh, written to the cache or read from it. This grows with each message because the full history gets re-sent.</div></th>
             <th data-sort="output" style="text-align:right" class="has-tooltip has-tooltip-below">Written<div class="tooltip">Tokens Claude wrote back: responses, code, explanations. Usually a small fraction of the total.</div></th>
           </tr>
         </thead>
@@ -1048,22 +970,22 @@
   </div>
 
   <div class="footer">
-    <div style="margin-bottom: 8px; color: var(--text-secondary); font-size: 13px;" id="footerNote">This tool runs locally -- no analytics, no tracking. Nothing leaves your machine. If you find it useful (or not), I'd love to hear from you at <a href="mailto:writetoaniketparihar@gmail.com">writetoaniketparihar@gmail.com</a></div>
+    <div style="margin-bottom: 8px; color: var(--text-secondary); font-size: 13px;" id="footerNote">This tool runs locally -- no analytics, no tracking. Your data never leaves your machine. If you find it useful (or not), I'd love to hear from you at <a href="mailto:writetoaniketparihar@gmail.com">writetoaniketparihar@gmail.com</a></div>
     Made with <a href="https://claude.ai/code" target="_blank">Claude Code</a> and &#10084; by <a href="https://www.linkedin.com/in/writetoaniketparihar/" target="_blank">Aniket</a>
   </div>
 </div>
 
-<!-- Share card overlay -->
-<div id="shareOverlay" class="share-overlay" onclick="if(event.target===this)closeShareCard()">
+<!-- Share card dialog -->
+<dialog id="shareOverlay" class="share-overlay" aria-labelledby="shareTitle" onclick="if(event.target===this)closeShareCard()">
   <div class="share-modal">
-    <h3>Share your stats</h3>
-    <canvas id="shareCanvas" width="1200" height="630"></canvas>
+    <h3 id="shareTitle">Share your stats</h3>
+    <canvas id="shareCanvas" width="1200" height="630" role="img"></canvas>
     <div class="share-actions">
       <button class="btn-cancel" onclick="closeShareCard()">Cancel</button>
       <button class="btn-download" onclick="downloadShareCard()">Download PNG</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <script src="report.js"></script>
 <script>
@@ -1077,15 +999,9 @@ let DATA = null; // the report on screen: FULL, or its last 30 days
 let period = 'all';
 let currentSort = { key: 'total', dir: 'desc' };
 let searchQuery = '';
+// Shared with report.js. var, not const: report.js is a classic script, so these names are already global functions there.
+var { fmt, projectShort, promptTurns } = ClaudeSpendReport;
 
-function fmt(n) {
-  if (n == null || isNaN(n)) return '0';
-  if (n >= 1_000_000_000) return (n / 1_000_000_000).toFixed(1) + 'B';
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
-  if (n >= 10_000) return (n / 1_000).toFixed(0) + 'K';
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
-  return n.toLocaleString();
-}
 function fmtFull(n) {
   if (n == null || isNaN(n)) return '0';
   return n.toLocaleString();
@@ -1095,15 +1011,18 @@ function modelClass(m) {
   if (m.includes('opus')) return 'model-opus';
   if (m.includes('sonnet')) return 'model-sonnet';
   if (m.includes('haiku')) return 'model-haiku';
+  if (m.includes('fable')) return 'model-fable';
+  if (m.includes('mythos')) return 'model-mythos';
   return 'model-unknown';
 }
 function modelShort(m) {
-  // New format: claude-{family}-{major}-{minor}[-date]
-  // e.g. claude-opus-4-6, claude-sonnet-4-6, claude-haiku-4-5-20251001
-  let match = m.match(/^claude-(opus|sonnet|haiku)-(\d+)-(\d+)/i);
+  m = m.replace(/^(?:[a-z]+\.)?anthropic\./, ''); // Bedrock IDs such as us.anthropic.claude-opus-4-6-v1
+  // New format: claude-{family}-{major}[-{minor}][-date]
+  // e.g. claude-opus-4-6, claude-opus-5, claude-sonnet-4-20250514, claude-haiku-4-5-20251001
+  let match = m.match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?!\d)/i);
   if (match) {
     const name = match[1].charAt(0).toUpperCase() + match[1].slice(1);
-    return name + ' ' + match[2] + '.' + match[3];
+    return name + ' ' + match[2] + (match[3] ? '.' + match[3] : '');
   }
   // Old format with sub-version: claude-3-5-{family} or claude-3-7-{family}
   match = m.match(/^claude-(\d+)-(\d+)-(opus|sonnet|haiku)/i);
@@ -1120,23 +1039,13 @@ function modelShort(m) {
   if (m.includes('opus')) return 'Opus';
   if (m.includes('sonnet')) return 'Sonnet';
   if (m.includes('haiku')) return 'Haiku';
+  if (m.includes('fable')) return 'Fable';
+  if (m.includes('mythos')) return 'Mythos';
   return m;
 }
-function projectShort(p) {
-  // Strip Windows drive prefix (e.g. D-- or C--)
-  let s = p.replace(/^[A-Za-z]--/, '');
-  // Iteratively strip known parent directory segments
-  const known = /^(?:Users|home|user)-[^-]+-|^(?:GitHub|GitLab|git|Projects|projects|workspace|Workspace|Desktop|Documents|source|src|dev|Dev|code|Code|repos|Repos)-/;
-  let prev;
-  do { prev = s; s = s.replace(known, ''); } while (s !== prev && s.length > 0);
-  return s || p;
-}
-function projectFull(p) {
-  // Show the raw encoded name with Windows drive restored for readability
-  return p.replace(/^([A-Za-z])--/, '$1:\\');
-}
+// For text and attribute values in HTML strings.
 function escapeHtml(s) {
-  const d = document.createElement('div'); d.textContent = s; return d.innerHTML;
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function formatDate(d) {
   if (!d) return '';
@@ -1148,7 +1057,8 @@ function formatDate(d) {
 async function fetchData() {
   if (ARTIFACT) return showPicker();
   try {
-    const res = await fetch('/api/data');
+    const res = await fetch('/api/data' + location.search);
+    if (res.status === 403) return showError('Open the dashboard with the address the claude-spend command printed. It includes the key this page needs.');
     const json = await res.json();
     if (!res.ok || json.error) {
       showError(json.error || `Server returned ${res.status}`);
@@ -1173,12 +1083,12 @@ function showError(msg) {
     el.style.cssText = 'max-width:600px;margin:80px auto;padding:32px;text-align:center;font-family:inherit;';
     document.body.appendChild(el);
   }
-  const safe = msg.replace(/</g, '&lt;');
+  const safe = escapeHtml(msg);
   let hint = '';
   if (safe.includes('ENOENT') || safe.includes('not found')) {
-    hint = '<p style="color:#94a3b8;font-size:13px;margin:0 0 20px">Make sure you have used Claude Code at least once. The data directory is created automatically.</p>';
+    hint = '<p style="color:#64748b;font-size:13px;margin:0 0 20px">Make sure you have used Claude Code at least once. The data directory is created automatically.</p>';
   } else if (safe.includes('EPERM') || safe.includes('EACCES') || safe.includes('ermission')) {
-    hint = '<p style="color:#94a3b8;font-size:13px;margin:0 0 20px">Try running with elevated permissions, or check file permissions on your ~/.claude directory.</p>';
+    hint = '<p style="color:#64748b;font-size:13px;margin:0 0 20px">Try running with elevated permissions, or check file permissions on your ~/.claude directory.</p>';
   }
   el.innerHTML = '<div style="font-size:48px;margin-bottom:16px">&#9888;&#65039;</div>' +
     '<h2 style="margin:0 0 12px;color:#1a1a2e">Something went wrong</h2>' +
@@ -1190,7 +1100,7 @@ function renderWarnings() {
   const banner = document.getElementById('warningsBanner');
   if (!warnings.length) { banner.classList.remove('visible'); return; }
   banner.classList.add('visible');
-  banner.innerHTML = '<button class="warn-close" onclick="this.parentElement.classList.remove(\'visible\')">&times;</button>' +
+  banner.innerHTML = '<button class="warn-close" aria-label="Dismiss" onclick="this.parentElement.classList.remove(\'visible\')">&times;</button>' +
     '<strong>Heads up:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w.message) + '</li>').join('') + '</ul>';
 }
 // ---- Artifact: read the folder the person picks ----
@@ -1226,14 +1136,15 @@ async function readPickedFolder(fileList) {
     const i = parts[0] === 'projects' ? 0 : parts[1] === 'projects' ? 1 : -1;
     const info = i === -1 ? null : ClaudeSpendReport.sessionFile(parts.slice(i + 1));
     if (info) files.push({ ...info, path: parts.slice(i + 2).join('/'), read: async () => {
-      showPicker('Reading file ' + (++done) + ' of ' + files.length + '...');
+      document.getElementById('pickerStatus').textContent = 'Reading file ' + (++done) + ' of ' + files.length + '...';
       return parseJSONL(await file.text());
     } });
   }
   if (files.length === 0) return showPicker('No Claude Code transcripts found there. Choose the .claude folder in your home folder.');
   let report;
   try {
-    const history = historyFile ? parseJSONL(await historyFile.text()) : [];
+    // history.jsonl only names the sessions, and Claude Code adds to it with every prompt: if it changed, go on without it
+    const history = historyFile ? parseJSONL(await historyFile.text().catch(() => '')) : [];
     report = await ClaudeSpendReport.buildReport(files, history);
   } catch (err) {
     return showPicker('Could not read that folder: ' + err.message);
@@ -1258,7 +1169,7 @@ async function refreshData() {
   document.getElementById('app').style.display = 'none';
   const errEl = document.getElementById('error-display');
   if (errEl) errEl.remove();
-  try { await fetch('/api/refresh'); } catch {}
+  try { await fetch('/api/refresh' + location.search); } catch {}
   await fetchData();
 }
 
@@ -1284,7 +1195,6 @@ function render() {
   renderInsights();
   renderDailyChart();
   renderModelChart();
-  // renderProjectBreakdown(); // temporarily disabled
   renderTopPrompts();
   renderSessions();
 }
@@ -1310,7 +1220,7 @@ function renderStats() {
 
   document.getElementById('statsRow').innerHTML = cards.map((c, i) => `
     <div class="stat-card animate delay-${i + 1}">
-      <div class="stat-label has-tooltip">${c.label}<span class="help-icon">?</span><div class="tooltip">${c.tip}</div></div>
+      <div class="stat-label has-tooltip" tabindex="0">${c.label}<span class="help-icon">?</span><div class="tooltip">${c.tip}</div></div>
       <div class="stat-value">${c.value}</div>
       <div class="stat-sub">${c.sub}</div>
     </div>`).join('');
@@ -1323,32 +1233,29 @@ function renderInsights() {
   if (!insights.length) { section.style.display = 'none'; return; }
 
   section.style.display = 'block';
-  const icons = { warning: '!', info: 'i', neutral: '~' };
   const emojis = { warning: '\u26A0\uFE0F', info: '\uD83D\uDCA1', neutral: '\uD83D\uDCC5' };
 
   document.getElementById('insightsList').innerHTML = insights.map((ins, i) => {
     const detailHtml = ins.description ? `<div class="insight-detail">${escapeHtml(ins.description)}</div>` : '';
     const actionHtml = ins.action ? `<div class="insight-action-tip">${escapeHtml(ins.action)}</div>` : '';
-    return `<div class="insight-card ${ins.type} animate delay-${Math.min(i + 2, 5)}" onclick="this.classList.toggle('expanded')">
-      <div class="insight-top">
-        <div class="insight-indicator">${emojis[ins.type] || ''}</div>
-        <div class="insight-title">${escapeHtml(ins.title)}</div>
-        <div class="insight-arrow"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg></div>
-      </div>
-      <div class="insight-expand">
-        ${detailHtml}
-        ${actionHtml}
-      </div>
-    </div>`;
+    return `<details class="insight-card ${ins.type} animate delay-${Math.min(i + 2, 5)}">
+      <summary class="insight-top">
+        <span class="insight-indicator">${emojis[ins.type] || ''}</span>
+        <span class="insight-title">${escapeHtml(ins.title)}</span>
+        <span class="insight-arrow"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg></span>
+      </summary>
+      ${detailHtml}
+      ${actionHtml}
+    </details>`;
   }).join('');
 }
 
-// Daily chart -- 3 color stacked bars
+// Daily chart: stacked bars of input, cache writes, cache reads and output
 function renderDailyChart() {
   const canvas = document.getElementById('dailyChart');
+  if (!canvas.offsetParent) return; // hidden with its tab: showTab draws it
   const ctx = canvas.getContext('2d');
   const data = DATA.dailyUsage;
-  if (!data.length) return;
 
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.parentElement.clientWidth - 48;
@@ -1357,16 +1264,26 @@ function renderDailyChart() {
   canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
+  if (!data.length) {
+    ctx.font = '500 13px Inter, system-ui'; ctx.fillStyle = '#64748B'; ctx.textAlign = 'center';
+    ctx.fillText('No usage in this period', w / 2, h / 2);
+    canvas.setAttribute('aria-label', 'Tokens per day: no usage in this period');
+    return;
+  }
 
   const maxTotal = Math.max(...data.map(d => d.totalTokens));
-  const barW = Math.max(8, Math.min(32, (w - 52) / data.length - 3));
-  const gap = 3;
-  const chartH = h - 36;
+  const busiest = data.find(d => d.totalTokens === maxTotal);
+  canvas.setAttribute('aria-label', `Tokens per day from ${formatDate(data[0].date)} to ${formatDate(data[data.length - 1].date)}. Busiest day: ${formatDate(busiest.date)}, ${fmt(maxTotal)} tokens.`);
   const startX = 48;
+  // Every day gets an equal slot, so any number of days fits the width.
+  const slot = (w - startX) / data.length;
+  const gap = slot > 6 ? 3 : 1;
+  const barW = Math.max(1, Math.min(32, slot - gap));
+  const chartH = h - 36;
 
   // Grid
   ctx.font = '500 10px Inter, system-ui';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = '#64748B';
   ctx.textAlign = 'right';
   for (let i = 0; i <= 4; i++) {
     const val = (maxTotal / 4) * i;
@@ -1389,7 +1306,7 @@ function renderDailyChart() {
   const minH = 3; // minimum pixel height so small segments stay visible
 
   data.forEach((d, i) => {
-    const x = startX + i * (barW + gap);
+    const x = startX + i * slot;
     const baseY = chartH + 8;
     const r = Math.min(4, barW / 2);
     let y = baseY;
@@ -1432,13 +1349,15 @@ function renderDailyChart() {
   });
 
   // X labels
-  ctx.fillStyle = '#94A3B8'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748B'; ctx.textAlign = 'center';
   ctx.font = '500 10px Inter, system-ui';
   const step = Math.max(1, Math.floor(data.length / 7));
   data.forEach((d, i) => {
     if (i % step === 0 || i === data.length - 1) {
-      const x = startX + i * (barW + gap) + barW / 2;
-      ctx.fillText(formatDate(d.date), x, chartH + 24);
+      const label = formatDate(d.date);
+      // Centred under its bar, but kept inside the canvas
+      const x = Math.min(startX + i * slot + barW / 2, w - ctx.measureText(label).width / 2);
+      ctx.fillText(label, x, chartH + 24);
     }
   });
 }
@@ -1461,9 +1380,10 @@ function roundedRect(ctx, x, y, w, h, r) {
 // Model donut
 function renderModelChart() {
   const canvas = document.getElementById('modelChart');
+  if (!canvas.offsetParent) return; // hidden with its tab: showTab draws it
   const ctx = canvas.getContext('2d');
   const data = DATA.modelBreakdown;
-  if (!data.length) return;
+  const legend = document.getElementById('modelLegend');
 
   const dpr = window.devicePixelRatio || 1;
   const size = Math.min(180, canvas.parentElement.clientWidth - 48);
@@ -1472,28 +1392,35 @@ function renderModelChart() {
   ctx.scale(dpr, dpr);
 
   const cx = size/2, cy = size/2, r = size/2 - 6, innerR = r * 0.6;
+  if (!data.length) {
+    ctx.font = '500 13px Inter, system-ui'; ctx.fillStyle = '#64748B'; ctx.textAlign = 'center';
+    ctx.fillText('No usage in this period', cx, cy);
+    canvas.setAttribute('aria-label', 'Tokens by model: no usage in this period');
+    legend.innerHTML = '';
+    return;
+  }
   const total = data.reduce((s, d) => s + d.totalTokens, 0);
 
-  const modelColors = { opus: ['#6366F1','#818CF8'], sonnet: ['#10B981','#34D399'], haiku: ['#F97316','#FB923C'] };
-  function getColors(m) {
-    for (const [k, c] of Object.entries(modelColors)) { if (m.includes(k)) return c; }
-    return ['#94A3B8','#CBD5E1'];
-  }
+  const modelColors = { opus: '#6366F1', sonnet: '#10B981', haiku: '#F97316', fable: '#DB2777', mythos: '#0284C7' };
+  const colorOf = m => Object.entries(modelColors).find(([k]) => m.includes(k))?.[1] || '#94A3B8';
 
+  // Model IDs that show the same name (Bedrock and first-party IDs, dated or [1m] variants) share one slice.
+  const byName = new Map();
+  for (const d of data) {
+    const name = modelShort(d.model);
+    if (!byName.has(name)) byName.set(name, { name, model: d.model, totalTokens: 0 });
+    byName.get(name).totalTokens += d.totalTokens;
+  }
   let angle = -Math.PI / 2;
-  const slices = [...data].sort((a, b) => b.totalTokens - a.totalTokens);
+  const slices = [...byName.values()].sort((a, b) => b.totalTokens - a.totalTokens);
 
   slices.forEach(d => {
     const sa = (d.totalTokens / total) * Math.PI * 2;
-    const [c1, c2] = getColors(d.model);
-    const grad = ctx.createConicGradient(angle, cx, cy);
-    grad.addColorStop(0, c1); grad.addColorStop(1, c2);
-
     ctx.beginPath();
     ctx.arc(cx, cy, r, angle, angle + sa);
     ctx.arc(cx, cy, innerR, angle + sa, angle, true);
     ctx.closePath();
-    ctx.fillStyle = c1;
+    ctx.fillStyle = colorOf(d.model);
     ctx.fill();
 
     // Gap between slices
@@ -1505,125 +1432,36 @@ function renderModelChart() {
   ctx.font = '800 17px Inter, system-ui';
   ctx.fillText(fmt(total), cx, cy + 2);
   ctx.font = '500 10px Inter, system-ui';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = '#64748B';
   ctx.fillText('total', cx, cy + 16);
 
-  document.getElementById('modelLegend').innerHTML = slices.map(d => {
-    const pct = ((d.totalTokens / total) * 100).toFixed(1);
-    return `<div class="legend-item">
-      <div class="legend-dot" style="background:${getColors(d.model)[0]}"></div>
-      <span><strong>${modelShort(d.model)}</strong> &ndash; ${fmt(d.totalTokens)} (${pct}%)</span>
-    </div>`;
-  }).join('');
-}
-
-// Project accordion
-function toggleProjectDrawer(i) {
-  const row = document.getElementById('proj-row-' + i);
-  const drawer = document.getElementById('proj-drawer-' + i);
-  const isOpen = drawer.classList.contains('open');
-  row.classList.toggle('expanded', !isOpen);
-  drawer.classList.toggle('open', !isOpen);
-}
-
-function buildDrawerContent(p) {
-  if (!p.topPrompts || p.topPrompts.length === 0) {
-    return '<div class="drawer-empty">No prompt data available</div>';
-  }
-  const items = p.topPrompts.map((pr, i) => {
-    const toolEntries = Object.entries(pr.toolCounts || {}).sort((a, b) => b[1] - a[1]);
-    const chips = toolEntries.map(([name, count]) =>
-      '<span class="tool-chip">' + count + '\u00d7\u00a0' + escapeHtml(name) + '</span>'
-    ).join('') + (pr.continuations > 0 ? '<span class="tool-chip">+' + pr.continuations + ' turns</span>' : '');
-    const badge = '<span class="model-badge ' + modelClass(pr.model) + '"><span class="model-dot"></span>' + modelShort(pr.model) + '</span>';
-    const tokVal = fmt(pr.totalTokens);
-    const tokSub = fmt(pr.inputTokens) + ' / ' + fmt(pr.outputTokens);
-    const promptText = escapeHtml(pr.prompt);
-    const sid = pr.sessionId;
-    return [
-      '<div class="drawer-prompt-row" onclick="openDrilldown(\'' + sid + '\')">',
-      '<div class="drawer-rank">' + (i + 1) + '</div>',
-      '<div>',
-      '<div class="drawer-prompt-text">' + promptText + '</div>',
-      '<div class="drawer-prompt-meta">' + badge + chips + '</div>',
-      '</div>',
-      '<div class="drawer-tokens"><div class="value">' + tokVal + '</div><div class="sub">' + tokSub + '</div></div>',
-      '</div>',
-    ].join('');
-  });
-  return '<div class="drawer-prompt-list">' + items.join('') + '</div>';
-}
-
-// Project breakdown
-function renderProjectBreakdown() {
-  const projects = DATA.projectBreakdown;
-  if (!projects || !projects.length) return;
-
-  const countEl = document.getElementById('projectsCount');
-  countEl.textContent = projects.length + ' project' + (projects.length === 1 ? '' : 's');
-
-  const maxTokens = projects[0].totalTokens;
-  const chevron = '<svg class="proj-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l4 4-4 4"/></svg>';
-  const rows = [];
-  projects.forEach((p, i) => {
-    const barPct = (p.totalTokens / maxTokens * 100).toFixed(1);
-    const ariaLabel = p.modelBreakdown.map(m => modelShort(m.model) + ': ' + fmt(m.inputTokens) + ' input, ' + fmt(m.outputTokens) + ' output').join(', ');
-    const pillItems = p.modelBreakdown.map(m =>
-      '<li><span class="model-badge ' + modelClass(m.model) +
-      '" aria-label="' + modelShort(m.model) + ': ' + fmt(m.inputTokens) + ' input, ' + fmt(m.outputTokens) + ' output">' +
-      '<span class="model-dot" aria-hidden="true"></span>' +
-      modelShort(m.model) +
-      ' <span class="token-detail"><span aria-hidden="true">\u2193</span><span class="sr-only">in </span>' + fmt(m.inputTokens) + '</span>' +
-      ' <span class="token-detail"><span aria-hidden="true">\u2191</span><span class="sr-only">out </span>' + fmt(m.outputTokens) + '</span>' +
-      '</span></li>'
-    ).join('');
-    const summaryRow = [
-      '<tr class="proj-row" id="proj-row-' + i + '" onclick="toggleProjectDrawer(' + i + ')">',
-      '<td style="padding:10px 16px">',
-      '<div style="display:flex;align-items:center;gap:6px">',
-      chevron,
-      '<div>',
-      '<div class="proj-name" title="' + projectFull(p.project) + '">' + escapeHtml(projectShort(p.project)) + '</div>',
-      '<ul class="model-pills" aria-label="Models used: ' + ariaLabel + '">' + pillItems + '</ul>',
-      '</div></div></td>',
-      '<td class="token-num" style="font-weight:700;vertical-align:top;padding-top:12px">',
-      '<div style="display:flex;align-items:center;gap:8px;justify-content:flex-end">',
-      '<div style="flex:1;max-width:60px;height:3px;background:var(--bg);border-radius:4px;overflow:hidden">',
-      '<div style="width:' + barPct + '%;height:100%;background:var(--indigo);border-radius:4px"></div>',
-      '</div><div><div>' + fmt(p.totalTokens) + '</div><div style="font-size:11px;font-weight:500;color:var(--text-tertiary);margin-top:1px">' + fmt(p.inputTokens) + ' in\u00a0\u00b7\u00a0' + fmt(p.outputTokens) + ' out</div></div></div></td>',
-      '<td class="token-num" style="vertical-align:top;padding-top:12px">' + p.sessionCount + '</td>',
-      '<td class="token-num" style="vertical-align:top;padding-top:12px">' + p.queryCount + '</td>',
-      '</tr>',
-    ].join('');
-    const drawerRow = [
-      '<tr class="proj-drawer" id="proj-drawer-' + i + '">',
-      '<td colspan="4"><div class="proj-drawer-inner"><div class="proj-drawer-content">',
-      buildDrawerContent(p),
-      '</div></div></td></tr>',
-    ].join('');
-    rows.push(summaryRow, drawerRow);
-  });
-  document.getElementById('projectsBody').innerHTML = rows.join('');
+  const pct = d => ((d.totalTokens / total) * 100).toFixed(1);
+  canvas.setAttribute('aria-label', 'Tokens by model: ' + slices.map(d => d.name + ' ' + pct(d) + '%').join(', '));
+  legend.innerHTML = slices.map(d => `<div class="legend-item">
+      <div class="legend-dot" style="background:${colorOf(d.model)}"></div>
+      <span><strong>${escapeHtml(d.name)}</strong> &ndash; ${fmt(d.totalTokens)} (${pct(d)}%)</span>
+    </div>`).join('');
 }
 
 // Top prompts
 function renderTopPrompts() {
   const prompts = DATA.topPrompts;
-  if (!prompts.length) return;
-  const maxTokens = prompts[0].totalTokens;
+  const list = document.getElementById('topPromptsList');
+  if (!prompts.length) { list.innerHTML = '<div class="empty-note">No prompts in this period.</div>'; return; }
+  const maxTokens = Math.max(...prompts.map(p => p.totalTokens));
 
-  document.getElementById('topPromptsList').innerHTML = prompts.map((p, i) => {
+  list.innerHTML = prompts.map((p, i) => {
     const freshIn = p.inputTokens + (p.cacheCreationTokens || 0);
     const cached = p.cacheReadTokens || 0;
     const total = freshIn + cached + p.outputTokens;
     const freshPct = total > 0 ? (freshIn / total) * 100 : 0;
     const cachePct = total > 0 ? (cached / total) * 100 : 0;
     const outPct = total > 0 ? (p.outputTokens / total) * 100 : 0;
-    return `<div class="prompt-row" onclick="openDrilldown('${p.sessionId}')">
+    return `<div class="prompt-row" role="button" tabindex="0" data-sid="${escapeHtml(p.sessionId)}" onclick="openDrilldown(this.dataset.sid)">
       <div class="prompt-rank">${i + 1}</div>
       <div>
         <div class="prompt-text">${escapeHtml(p.prompt)}</div>
-        <div class="prompt-meta">${formatDate(p.date)} &middot; ${modelShort(p.model)}</div>
+        <div class="prompt-meta">${formatDate(p.date)} &middot; ${escapeHtml(modelShort(p.model))} &middot; ${money(p.cost)}</div>
         <div class="token-bar-wrap" style="width:${Math.max(10, (p.totalTokens / maxTokens) * 100)}%">
           <div class="token-bar-in" style="width:${freshPct}%"></div>
           <div class="token-bar-cache" style="width:${cachePct}%"></div>
@@ -1632,7 +1470,7 @@ function renderTopPrompts() {
       </div>
       <div class="prompt-tokens">
         <div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--indigo)">${fmt(p.totalTokens)}</div>
-        <div class="sub">${fmt(p.inputTokens)} in / ${fmt(cached)} cached / ${fmt(p.outputTokens)} out</div>
+        <div class="sub">${fmt(freshIn)} in / ${fmt(cached)} cached / ${fmt(p.outputTokens)} out</div>
       </div>
     </div>`;
   }).join('');
@@ -1656,7 +1494,7 @@ function renderSessions() {
     model: (a, b) => a.model.localeCompare(b.model),
     queries: (a, b) => a.queryCount - b.queryCount,
     total: (a, b) => a.totalTokens - b.totalTokens,
-    input: (a, b) => a.inputTokens - b.inputTokens,
+    input: (a, b) => (a.totalTokens - a.outputTokens) - (b.totalTokens - b.outputTokens),
     output: (a, b) => a.outputTokens - b.outputTokens,
   };
   const fn = sortFns[currentSort.key] || sortFns.total;
@@ -1665,16 +1503,16 @@ function renderSessions() {
   document.getElementById('sessionCount').textContent = `${sessions.length} sessions`;
 
   document.getElementById('sessionsBody').innerHTML = sessions.map(s => `
-    <tr onclick="openDrilldown('${s.sessionId}')">
+    <tr tabindex="0" data-sid="${escapeHtml(s.sessionId)}" onclick="openDrilldown(this.dataset.sid)">
       <td class="date-cell">
         ${formatDate(s.date)}
         <span class="project-tag" title="${escapeHtml(projectShort(s.project))}">${escapeHtml(projectShort(s.project))}</span>
       </td>
       <td><div class="prompt-preview" title="${escapeHtml(s.firstPrompt)}">${escapeHtml(s.firstPrompt)}</div></td>
-      <td><span class="model-badge ${modelClass(s.model)}"><span class="model-dot"></span>${modelShort(s.model)}</span></td>
+      <td><span class="model-badge ${modelClass(s.model)}"><span class="model-dot"></span>${escapeHtml(modelShort(s.model))}</span></td>
       <td class="token-num">${s.queryCount}</td>
       <td class="token-num" style="font-weight:700">${fmt(s.totalTokens)}</td>
-      <td class="token-num">${fmt(s.inputTokens)}</td>
+      <td class="token-num">${fmt(s.totalTokens - s.outputTokens)}</td>
       <td class="token-num">${fmt(s.outputTokens)}</td>
     </tr>
   `).join('');
@@ -1682,51 +1520,30 @@ function renderSessions() {
 
 // Sort
 document.querySelectorAll('.sessions-table th[data-sort]').forEach(th => {
+  th.tabIndex = 0;
   th.addEventListener('click', () => {
     const key = th.dataset.sort;
     if (currentSort.key === key) { currentSort.dir = currentSort.dir === 'desc' ? 'asc' : 'desc'; }
     else { currentSort = { key, dir: 'desc' }; }
-    document.querySelectorAll('.sessions-table th').forEach(t => t.classList.remove('sorted'));
+    document.querySelectorAll('.sessions-table th[data-sort]').forEach(t => { t.classList.remove('sorted'); t.removeAttribute('aria-sort'); });
     th.classList.add('sorted');
+    th.setAttribute('aria-sort', currentSort.dir === 'desc' ? 'descending' : 'ascending');
     renderSessions();
   });
+});
+
+// Rows, sortable headers and the People tile work like buttons: Enter or Space clicks them.
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[tabindex], th[tabindex], [role="button"]')) {
+    e.preventDefault();
+    e.target.click();
+  }
 });
 
 document.getElementById('searchInput').addEventListener('input', e => {
   searchQuery = e.target.value;
   renderSessions();
 });
-
-// Group session queries by user prompt (shared logic)
-function groupSessionQueries(queries) {
-  const grouped = [];
-  let current = null;
-  for (const q of queries) {
-    if (q.userPrompt) {
-      if (current) grouped.push(current);
-      current = {
-        prompt: q.userPrompt,
-        inputTokens: q.inputTokens,
-        outputTokens: q.outputTokens,
-        cacheCreationTokens: q.cacheCreationTokens || 0,
-        cacheReadTokens: q.cacheReadTokens || 0,
-        totalTokens: q.totalTokens,
-        cost: q.cost || 0,
-        continuations: 0,
-      };
-    } else if (current) {
-      current.inputTokens += q.inputTokens;
-      current.outputTokens += q.outputTokens;
-      current.cacheCreationTokens += (q.cacheCreationTokens || 0);
-      current.cacheReadTokens += (q.cacheReadTokens || 0);
-      current.totalTokens += q.totalTokens;
-      current.cost += (q.cost || 0);
-      current.continuations++;
-    }
-  }
-  if (current) grouped.push(current);
-  return grouped;
-}
 
 // Per-turn cost area chart
 function renderTurnCostChart(grouped) {
@@ -1749,6 +1566,7 @@ function renderTurnCostChart(grouped) {
   const costs = grouped.map(g => g.cost);
   const maxCost = Math.max(...costs);
   if (maxCost <= 0) { wrap.style.display = 'none'; return; }
+  canvas.setAttribute('aria-label', `Cost per turn for ${costs.length} turns. The most expensive, turn ${costs.indexOf(maxCost) + 1}, cost $${maxCost.toFixed(2)}.`);
 
   const padL = 52, padR = 16, padT = 12, padB = 28;
   const chartW = w - padL - padR;
@@ -1756,7 +1574,7 @@ function renderTurnCostChart(grouped) {
 
   // Grid lines
   ctx.font = '500 10px Inter, system-ui';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = '#64748B';
   ctx.textAlign = 'right';
   for (let i = 0; i <= 3; i++) {
     const val = (maxCost / 3) * i;
@@ -1768,8 +1586,7 @@ function renderTurnCostChart(grouped) {
 
   const stepX = grouped.length > 1 ? chartW / (grouped.length - 1) : chartW;
 
-  // Find the most expensive turn — that's where /clear would have helped most.
-  // The line says "a /clear before this turn would have reduced its cost."
+  // Mark the most expensive turn when it stands out from the rest
   let inflectionIdx = -1;
   if (grouped.length >= 6) {
     const sorted = costs.map((c, i) => ({ c, i })).sort((a, b) => b.c - a.c);
@@ -1850,7 +1667,7 @@ function renderTurnCostChart(grouped) {
   }
 
   // X labels
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = '#64748B';
   ctx.font = '500 10px Inter, system-ui';
   ctx.textAlign = 'center';
   const labelStep = Math.max(1, Math.floor(grouped.length / 8));
@@ -1886,10 +1703,12 @@ function renderDrilldownInsight(grouped, session) {
   let title = '', body = '', bg = '', border = '', color = '';
 
   if (hasSpike) {
-    // Has an expensive spike - explain it and recommend /clear
+    // An expensive spike: describe that turn and suggest /clear
     const spikeCost = maxTurnCost;
+    const spike = grouped[topTurnIdx];
+    const calls = spike.continuations + 1;
     title = `\u26A0\uFE0F Turn ${topTurnIdx + 1} cost $${spikeCost.toFixed(2)} \u2014 ${median > 0 ? (spikeCost / median).toFixed(0) + 'x' : 'far'} more than a typical turn`;
-    body = `Median turn cost: $${median.toFixed(4)}. The spike at turn ${topTurnIdx + 1} happened because the context had grown large by that point. Running /clear before expensive turns resets the context and brings costs back down. Tip: if you notice Claude slowing down or you are switching to a different task, that is a good time to /clear.`;
+    body = `Median turn cost: $${median.toFixed(4)}. Turn ${topTurnIdx + 1} made ${calls} API call${calls === 1 ? '' : 's'} and used ${fmt(spike.totalTokens)} tokens. Tip: if you notice Claude slowing down or you are switching to a different task, that is a good time to /clear.`;
     bg = 'linear-gradient(135deg,rgba(245,158,11,0.08),rgba(244,63,94,0.06))';
     border = 'rgba(245,158,11,0.15)';
     color = '#D97706';
@@ -1933,8 +1752,11 @@ function openDrilldown(sessionId) {
   document.getElementById('drilldownMeta').textContent =
     `${formatDate(session.date)} \u00B7 ${modelShort(session.model)} \u00B7 ${session.queryCount} messages \u00B7 ${fmt(session.totalTokens)} tokens`;
 
-  const grouped = groupSessionQueries(session.queries);
+  const grouped = promptTurns(session.queries);
 
+  // Open the panel first, so the chart below is measured at its real width
+  const panel = document.getElementById('drilldown');
+  panel.classList.add('open');
   // Reset chart canvas before rendering
   const turnCanvas = document.getElementById('turnCostChart');
   turnCanvas.width = 0; turnCanvas.height = 0;
@@ -1942,7 +1764,7 @@ function openDrilldown(sessionId) {
   // Render per-turn cost chart
   renderTurnCostChart(grouped);
 
-  // Session recommendation (always shown)
+  // Session recommendation (hidden for conversations under 3 turns)
   renderDrilldownInsight(grouped, session);
 
   document.getElementById('queryList').innerHTML = grouped.map((q, i) => {
@@ -1953,13 +1775,11 @@ function openDrilldown(sessionId) {
       <div class="query-prompt">${escapeHtml(q.prompt.substring(0, 500))}</div>
       <div class="query-tokens-col">
         <div class="total">${fmt(q.totalTokens)}</div>
-        <div class="detail">${fmt(q.inputTokens)} in / ${fmt(cached)} cached / ${fmt(q.outputTokens)} out${cont}</div>
+        <div class="detail">${fmt(q.inputTokens + q.cacheCreationTokens)} in / ${fmt(cached)} cached / ${fmt(q.outputTokens)} out${cont}</div>
       </div>
     </div>`;
   }).join('');
 
-  const panel = document.getElementById('drilldown');
-  panel.classList.add('open');
   panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -2000,9 +1820,10 @@ function showTab(name) {
   const isBoard = name === 'leaderboard';
   document.getElementById('usageTab').style.display = isBoard ? 'none' : '';
   document.getElementById('leaderboardTab').style.display = isBoard ? '' : 'none';
-  document.getElementById('tabUsage').setAttribute('aria-selected', String(!isBoard));
-  document.getElementById('tabLeaderboard').setAttribute('aria-selected', String(isBoard));
+  document.getElementById('tabUsage').setAttribute('aria-pressed', String(!isBoard));
+  document.getElementById('tabLeaderboard').setAttribute('aria-pressed', String(isBoard));
   if (isBoard) loadLeaderboard();
+  else if (DATA) { renderDailyChart(); renderModelChart(); } // skipped while the tab was hidden
 }
 
 async function loadLeaderboard() {
@@ -2027,9 +1848,9 @@ async function loadLeaderboard() {
     const names = await lbUser.profiles(docs.map(d => d.id));
     const mine = docs.find(d => d.id === lbMyId);
     LB = {
-      me: mine ? { id: lbMyId, name: names[lbMyId].name || 'you' } : null,
+      me: mine ? { id: lbMyId, name: names[lbMyId]?.name || 'you' } : null,
       // Entries are other people's input: coerce the numbers, and renderLeaderboard escapes the names.
-      entries: docs.map(d => ({ id: d.id, name: names[d.id].name || 'Someone', tokens30d: Number(d.tokens30d) || 0, cost30d: Number(d.cost30d) || 0, updatedAt: String(d.updatedAt || '') })),
+      entries: docs.map(d => ({ id: d.id, name: names[d.id]?.name || 'Someone', tokens30d: Number(d.tokens30d) || 0, cost30d: Number(d.cost30d) || 0, updatedAt: String(d.updatedAt || '') })),
     };
     lbConfirmed = lbConfirmed || !snap.metadata.fromCache;
     renderLeaderboard();
@@ -2080,8 +1901,8 @@ function renderLeaderboard(errorMessage) {
       + 'Your totals are updated each time you choose your folder.</p>'
       + '<div class="lb-row"><button class="refresh-btn" onclick="leaveLeaderboard(this)">Leave the leaderboard</button></div>';
   } else {
-    join.innerHTML = '<p>You are not on the leaderboard. Joining shares your claude.ai name and two numbers: '
-      + 'your tokens and estimated API cost for the last 30 days. Prompts, projects and file names stay in this tab.</p>'
+    join.innerHTML = '<p>You are not on the leaderboard. Joining shares your claude.ai name, your tokens and estimated API cost '
+      + 'for the last 30 days, and when you last sent them. Prompts, projects and file names stay in this tab.</p>'
       + (lbCanWrite === false ? '<p>' + escapeHtml(NO_WRITE_ACCESS) + '</p>'
         : !DATA ? '<p>To join, choose your folder above.</p>'
         : '<div class="lb-row"><button class="refresh-btn" onclick="joinLeaderboard()">Join the leaderboard</button></div>');
@@ -2100,7 +1921,7 @@ function renderLeaderboard(errorMessage) {
   }
   body.innerHTML = rows.map((e, i) => {
     const isMe = LB.me && e.id === LB.me.id;
-    const value = lbMetric === 'tokens' ? fmt(e[field]) : '$' + e[field].toFixed(2);
+    const value = lbMetric === 'tokens' ? fmt(e[field]) : money(e[field]);
     return '<tr class="lb-static' + (isMe ? ' lb-me' : '') + '">'
       + '<td class="token-num" style="text-align:left">' + (i + 1) + '</td>'
       + '<td>' + escapeHtml(e.name) + (isMe ? ' (you)' : '') + '</td>'
@@ -2126,7 +1947,7 @@ async function leaveLeaderboard(button) {
 
 // ---- Team usage (artifact only) ----
 // The admin's spend report CSV, read in this tab. It stays a preview that only the uploader sees until someone
-// who can edit the artifact shares it, with the timeframe it covers (the file does not say). Shared, it is saved at
+// who can edit the artifact shares it, with the timeframe it covers (read from the file name, or entered). Shared, it is saved at
 // team/board, which everyone who can open the artifact reads and only its owner and editors write.
 let teamStored = null, teamPreview = null, lbCanEdit = false, teamShowAll = false, teamIncludeFormer = false;
 const TEAM_ROWS = 20;
@@ -2210,7 +2031,6 @@ function nameFromEmail(email) {
   return email.split('@')[0].split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || email;
 }
 
-const attr = s => escapeHtml(s).replace(/"/g, '&quot;');
 const money = n => '$' + n.toLocaleString(undefined, n >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function renderTeam(errorMessage) {
@@ -2219,10 +2039,11 @@ function renderTeam(errorMessage) {
   if (teamPreview) {
     const { from, to } = teamPreview.period;
     panel.innerHTML = '<p><strong>Preview of ' + escapeHtml(teamPreview.fileName) + '.</strong> Only you can see it. '
-      + 'Sharing it shows each person\'s email address, tokens and estimated cost to everyone who can open this artifact.</p>'
+      + 'Sharing it shows each person\'s email address, tokens, tokens per product, estimated cost and net spend, '
+      + 'including people the report marks as former members, to everyone who can open this artifact.</p>'
       + '<div class="team-dates">The report covers'
-      + ' <label>from <input type="date" value="' + attr(from) + '" onchange="setTeamPeriod(\'from\', this.value)"></label>'
-      + ' <label>to <input type="date" value="' + attr(to) + '" onchange="setTeamPeriod(\'to\', this.value)"></label></div>'
+      + ' <label>from <input type="date" value="' + escapeHtml(from) + '" onchange="setTeamPeriod(\'from\', this.value)"></label>'
+      + ' <label>to <input type="date" value="' + escapeHtml(to) + '" onchange="setTeamPeriod(\'to\', this.value)"></label></div>'
       + (lbCanEdit ? '' : '<p>Only the owner and editors of this artifact can share it here.</p>')
       + '<div class="lb-row">' + (lbCanEdit ? '<button class="refresh-btn" onclick="shareTeamBoard()">Share with everyone</button>' : '')
       + '<button class="refresh-btn" onclick="discardTeamPreview()">Discard</button></div>';
@@ -2279,7 +2100,7 @@ function renderTeam(errorMessage) {
   ];
   document.getElementById('teamStats').innerHTML = cards.map(c => (c.toggle
       ? '<div class="stat-card team-toggle" role="button" tabindex="0" aria-pressed="' + teamIncludeFormer + '" title="' + (teamIncludeFormer ? 'Show current members only' : 'Include former members') + '"'
-        + ' onclick="toggleTeamFormer()" onkeydown="if (event.key === \'Enter\' || event.key === \' \') { event.preventDefault(); toggleTeamFormer(); }">'
+        + ' onclick="toggleTeamFormer()">'
       : '<div class="stat-card">')
     + '<div class="stat-label">' + c.label + '</div>'
     + '<div class="stat-value"' + (c.words ? ' style="font-size:26px;letter-spacing:-0.5px;line-height:34px"' : '') + '>' + c.value + '</div>'
@@ -2415,15 +2236,15 @@ async function generateShareCard() {
   ctx.fillText('npx github:minhoeune/claude-spend', W - 60, footerY);
   ctx.textAlign = 'left';
 
-  // Show overlay
-  document.getElementById('shareOverlay').classList.add('open');
+  canvas.setAttribute('aria-label', 'Stats card: ' + stats.map(s => s.label + ' ' + s.value).join(', '));
+  document.getElementById('shareOverlay').showModal();
 }
 
 async function downloadShareCard() {
   const canvas = document.getElementById('shareCanvas');
   if (ARTIFACT) {
     // The artifact frame blocks downloads the page starts, so it asks claude.ai to save the file.
-    const button = document.querySelector('.btn-download');
+    const button = document.querySelector('.share-actions .btn-download');
     const downloads = await capability('downloads');
     if (!downloads) {
       button.textContent = 'Right-click the image to save it';
@@ -2444,7 +2265,7 @@ async function downloadShareCard() {
 }
 
 function closeShareCard() {
-  document.getElementById('shareOverlay').classList.remove('open');
+  document.getElementById('shareOverlay').close();
 }
 
 // The leaderboard lives in the artifact's database; the CLI dashboard has no leaderboard.
@@ -2452,7 +2273,10 @@ if (!ARTIFACT) document.getElementById('tabs').style.display = 'none';
 if (ARTIFACT) {
   document.getElementById('privacyNotice').textContent = '\u{1F512} Your files were read in this browser tab and never uploaded. Nothing is shared unless you join the leaderboard.';
   document.getElementById('footerNote').textContent = 'Your Claude Code files are read in this browser tab and never uploaded. As with any shared artifact, its owner can see who opened it.';
-  document.getElementById('folderInput').addEventListener('change', e => { if (e.target.files.length) readPickedFolder(e.target.files); });
+  document.getElementById('folderInput').addEventListener('change', e => {
+    if (e.target.files.length) readPickedFolder(e.target.files); // keeps the files it needs before its first await
+    e.target.value = ''; // so the other picked files, such as settings.json, are no longer reachable
+  });
   document.getElementById('teamFile').addEventListener('change', e => {
     if (e.target.files.length) readTeamFile(e.target.files[0]);
     e.target.value = ''; // so choosing the same file again still reads it
