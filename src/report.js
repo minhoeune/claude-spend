@@ -406,6 +406,7 @@ function summarize(rawSessions, warnings = []) {
       cacheReadTokens,
       totalTokens,
       cost,
+      unpriced: queries.some(q => q.cost === null), // cost leaves out responses on a model with no known price
       cut,
     });
 
@@ -563,7 +564,7 @@ function generateInsights(sessions, allPrompts, totals) {
       id: 'marathon-sessions',
       type: 'info',
       title: `Just ${longCount} long conversations used ${longPct}% of all your tokens`,
-      description: `You have ${longCount} conversations with over 200 messages each. These alone consumed ${fmt(longTokens)} tokens -- that's ${longPct}% of everything. Meanwhile, your typical conversation is about ${medianTurns} messages. Long conversations aren't always bad, but they're disproportionately expensive because of how context builds up.`,
+      description: `You have ${longCount} conversations with over 200 API calls each. These alone consumed ${fmt(longTokens)} tokens -- that's ${longPct}% of everything. Meanwhile, your typical conversation makes about ${medianTurns} API calls. Long conversations aren't always bad, but they're disproportionately expensive because of how context builds up.`,
       action: 'Try keeping one conversation per task. When a conversation starts drifting into different topics, that is a good time to start a new one.',
     });
   }
@@ -624,7 +625,7 @@ function generateInsights(sessions, allPrompts, totals) {
       id: 'model-mismatch',
       type: 'warning',
       title: `${simpleTop.length} simple conversations used ${used} unnecessarily`,
-      description: `These conversations had fewer than 10 messages and used ${fmt(wastedTokens)} tokens on ${used}: ${examples}. ${names[0]} is one of the most capable models, and one of the most expensive. For quick questions and small tasks, Sonnet or Haiku would give similar results at a fraction of the cost.`,
+      description: `These conversations made fewer than 10 API calls and used ${fmt(wastedTokens)} tokens on ${used}: ${examples}. ${names[0]} is one of the most capable models, and one of the most expensive. For quick questions and small tasks, Sonnet or Haiku would give similar results at a fraction of the cost.`,
       action: `Use /model to switch to Sonnet or Haiku for simple tasks. Save ${used} for complex multi-file changes, architecture decisions, or tricky debugging.`,
     });
   }
@@ -688,9 +689,9 @@ function generateInsights(sessions, allPrompts, totals) {
         insights.push({
           id: 'conversation-efficiency',
           type: 'warning',
-          title: `Each message costs ${ratio}x more in long conversations`,
-          description: `In your short conversations (15 messages or fewer), each message costs ~$${shortAvg.toFixed(3)}. In your long ones (over 80 messages), each message costs ~$${longAvg.toFixed(3)}. That is ${ratio}x more per message, because Claude re-reads the entire history every turn.`,
-          action: 'This is the single biggest lever for reducing token usage. Start fresh conversations more often. A 5-conversation workflow costs far less than one 500-message marathon.',
+          title: `Each API call costs ${ratio}x more in long conversations`,
+          description: `In your short conversations (15 API calls or fewer), each API call costs ~$${shortAvg.toFixed(3)}. In your long ones (over 80 API calls), each costs ~$${longAvg.toFixed(3)}. That is ${ratio}x more per call, because Claude re-reads the entire history every turn.`,
+          action: 'This is the single biggest lever for reducing token usage. Start fresh conversations more often. A 5-conversation workflow costs far less than one 500-call marathon.',
         });
       }
     }

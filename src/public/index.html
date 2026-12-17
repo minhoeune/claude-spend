@@ -204,6 +204,11 @@
   .tip-start .tooltip::after { left: 20px; }
   .tip-end .tooltip { left: auto; right: 0; --tip-x: 0; }
   .tip-end .tooltip::after { left: auto; right: 14px; transform: none; }
+  .stat-card:first-child .stat-label, .stat-card:last-child .stat-label { --tip-x: 0; }
+  .stat-card:first-child .tooltip { left: 0; }
+  .stat-card:first-child .tooltip::after { left: 20px; }
+  .stat-card:last-child .tooltip { left: auto; right: 0; }
+  .stat-card:last-child .tooltip::after { left: auto; right: 14px; transform: none; }
   @media (max-width: 780px) {
     .stat-card:nth-child(odd) .stat-label { --tip-x: 0; }
     .stat-card:nth-child(odd) .tooltip { left: 0; }
@@ -767,18 +772,18 @@
         <div class="how-tokens-example-title">Example: A 3-message conversation</div>
         <div class="how-tokens-step">
           <span class="step-label">Message 1</span>
-          <span class="step-desc">You send "Help me fix this bug." Claude Code sends its instructions, its tool list and your CLAUDE.md ahead of your message. Claude reads all of it fresh (<span style="color:var(--indigo)">input</span>) and saves the conversation to cache (<span style="color:var(--rose)">cache write</span>).</span>
-          <span class="step-tokens">~25K tokens</span>
+          <span class="step-desc">You send "Help me fix this bug." Claude Code sends its instructions, its tool list and your CLAUDE.md ahead of your message: tens of thousands of tokens before you type a word. Claude reads all of it fresh (<span style="color:var(--indigo)">input</span>) and saves the conversation to cache (<span style="color:var(--rose)">cache write</span>).</span>
+          <span class="step-tokens">~50K tokens</span>
         </div>
         <div class="how-tokens-step">
           <span class="step-label">Message 2</span>
           <span class="step-desc">You reply "Try the other file." Claude reuses message 1 from cache (<span style="color:var(--amber)">cache read</span> — 10x cheaper or more) and only processes your new message fresh (<span style="color:var(--indigo)">input</span>). Then saves the updated conversation (<span style="color:var(--rose)">cache write</span>).</span>
-          <span class="step-tokens">~27K tokens</span>
+          <span class="step-tokens">~52K tokens</span>
         </div>
         <div class="how-tokens-step">
           <span class="step-label">Message 3</span>
           <span class="step-desc">Claude reuses messages 1-2 from cache (<span style="color:var(--amber)">cache read</span>) and processes your new message fresh (<span style="color:var(--indigo)">input</span>). Claude's reply is <span style="color:var(--teal)">output</span>.</span>
-          <span class="step-tokens">~30K tokens</span>
+          <span class="step-tokens">~55K tokens</span>
         </div>
         <div class="how-tokens-total">Without caching, every message would be processed at full price. Cache reads save you 10x or more on repeated context.</div>
       </div>
@@ -893,7 +898,7 @@
             <th data-sort="date">Date</th>
             <th data-sort="prompt">What you asked</th>
             <th data-sort="model" class="has-tooltip has-tooltip-below">Model<div class="tooltip">Which AI model was used. Fable, Mythos and Opus are the most capable and cost the most per token; Sonnet and Haiku are faster and cheaper.</div></th>
-            <th data-sort="queries" style="text-align:right" class="has-tooltip has-tooltip-below">Messages<div class="tooltip">How many back-and-forth messages happened in this conversation, including automatic tool calls Claude made.</div></th>
+            <th data-sort="queries" style="text-align:right" class="has-tooltip has-tooltip-below">API calls<div class="tooltip">How many API calls Claude made in this conversation: one for each prompt you typed, plus one for every tool step and subagent response.</div></th>
             <th data-sort="total" style="text-align:right" class="sorted has-tooltip has-tooltip-below" aria-sort="descending">Total tokens<div class="tooltip">All tokens in this conversation. Long conversations use more because Claude re-reads everything each turn. Cost also depends on the model and the kind of token: cache reads cost far less than output.</div></th>
             <th data-sort="cost" style="text-align:right" class="has-tooltip has-tooltip-below">Est. cost<div class="tooltip">This conversation's tokens at Anthropic's API prices, each model at its own rates. Not what your plan bills.</div></th>
             <th data-sort="input" style="text-align:right" class="has-tooltip has-tooltip-below">Read<div class="tooltip">Everything Claude read: your messages, the conversation history, files and system context, whether processed fresh, written to the cache or read from it. This grows with each message because the full history gets re-sent.</div></th>
@@ -1464,11 +1469,16 @@ function renderModelChart() {
   }
   let angle = -Math.PI / 2;
   const slices = [...byName.values()].sort((a, b) => b.totalTokens - a.totalTokens);
-  const shadesUsed = {};
+  // Shades follow the all-time models by name, newest first, so a model keeps its colour in both views.
+  const familyOf = m => Object.keys(modelColors).find(k => m.includes(k)) || 'other';
+  const shadeOf = new Map(), shadesUsed = {};
+  const allNames = new Map(FULL.modelBreakdown.map(d => [modelShort(d.model), familyOf(d.model)]));
+  for (const [name, family] of [...allNames].sort((a, b) => b[0].localeCompare(a[0], undefined, { numeric: true }))) {
+    shadeOf.set(name, shadesUsed[family] = (shadesUsed[family] ?? -1) + 1);
+  }
   for (const d of slices) {
-    const family = Object.keys(modelColors).find(k => d.model.includes(k)) || 'other';
-    const n = shadesUsed[family] = (shadesUsed[family] || 0) + 1;
-    d.color = modelColors[family][(n - 1) % modelColors[family].length];
+    const shades = modelColors[familyOf(d.model)];
+    d.color = shades[(shadeOf.get(d.name) ?? 0) % shades.length];
   }
 
   slices.forEach(d => {
@@ -1571,7 +1581,7 @@ function renderSessions() {
       <td><span class="model-badge ${modelClass(s.model)}"><span class="model-dot"></span>${escapeHtml(modelShort(s.model))}</span></td>
       <td class="token-num">${s.queryCount}</td>
       <td class="token-num" style="font-weight:700">${fmt(s.totalTokens)}</td>
-      <td class="token-num">${money(s.cost)}</td>
+      <td class="token-num"${s.unpriced ? ' title="Leaves out responses on a model with no known price"' : ''}>${s.unpriced ? (s.cost ? money(s.cost) + '+' : 'n/a') : money(s.cost)}</td>
       <td class="token-num">${fmt(s.totalTokens - s.outputTokens)}</td>
       <td class="token-num">${fmt(s.outputTokens)}</td>
     </tr>
@@ -1815,7 +1825,7 @@ function openDrilldown(sessionId) {
 
   document.getElementById('drilldownTitle').textContent = session.firstPrompt.substring(0, 140);
   document.getElementById('drilldownMeta').textContent =
-    `${formatDate(session.date)} \u00B7 ${modelShort(session.model)} \u00B7 ${session.queryCount} messages \u00B7 ${fmt(session.totalTokens)} tokens`;
+    `${formatDate(session.date)} \u00B7 ${modelShort(session.model)} \u00B7 ${session.queryCount} API calls \u00B7 ${fmt(session.totalTokens)} tokens`;
 
   const grouped = promptTurns(session.queries);
 
