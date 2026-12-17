@@ -2,26 +2,32 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const readline = require('readline');
 const { buildReport, sessionFile, priceUsage, extractSessionData } = require('./report');
 
 function getClaudeDir() {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 }
 
+// Splits on "\n" only, as the artifact does. readline also ends lines at U+2028 and U+2029 on Node 24,
+// which JSON leaves raw inside strings, so it would cut such lines in two and drop them.
 async function parseJSONLFile(filePath) {
   const lines = [];
-  const stream = fs.createReadStream(filePath, { encoding: 'utf-8' });
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-
-  for await (const line of rl) {
-    if (!line.trim()) continue;
+  const add = line => {
+    if (!line.trim()) return;
     try {
       lines.push(JSON.parse(line));
     } catch {
       // Skip malformed lines silently — user can't act on this
     }
+  };
+  let rest = '';
+  for await (const chunk of fs.createReadStream(filePath, { encoding: 'utf-8' })) {
+    const parts = chunk.split('\n'); // split the chunk only: a long line stays one growing string, not re-split
+    parts[0] = rest + parts[0];
+    rest = parts.pop();
+    parts.forEach(add);
   }
+  add(rest);
   return lines;
 }
 
@@ -39,7 +45,8 @@ async function parseAllSessions() {
 
   // Read history.jsonl for prompt display text
   const historyPath = path.join(claudeDir, 'history.jsonl');
-  const history = fs.existsSync(historyPath) ? await parseJSONLFile(historyPath) : [];
+  // It only names conversations, so go on without it if it cannot be read.
+  const history = fs.existsSync(historyPath) ? await parseJSONLFile(historyPath).catch(() => []) : [];
 
   const files = [];
   for (const project of fs.readdirSync(projectsDir)) {
