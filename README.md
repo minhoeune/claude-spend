@@ -39,7 +39,7 @@ The artifact is published from `src/public/index.html` and `src/report.js`. Afte
 - Reads your local Claude Code session files (nothing leaves your machine)
 - Shows token usage per conversation, per day, and per model, for all time or the last 30 days
 - Surfaces insights like which prompts cost the most and usage patterns
-- Estimates API-equivalent cost from Anthropic's published prices, including subagents, 5-minute and 1-hour cache writes, and fast mode. A model with no known price is flagged, not guessed. Subscription plans bill differently.
+- Estimates API-equivalent cost from Anthropic's published prices, including subagents, compaction calls, 5-minute and 1-hour cache writes, and fast mode. A model with no known price is flagged, not guessed. Subscription plans bill differently.
 
 
 ## Options
@@ -69,7 +69,7 @@ Current members are shown by default. Clicking the People tile includes people t
 
 ## Privacy
 
-The `npx` version sends none of your data anywhere; the page only loads its font from Google Fonts. It reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. The address it opens carries a random key that changes on every run, so other accounts on the same computer and other websites cannot read your data from it.
+The `npx` version sends none of your data anywhere; the page only loads its font from Google Fonts. It reads files from `~/.claude/` (or `CLAUDE_CONFIG_DIR`) on your machine and serves a dashboard on 127.0.0.1 only. The address it opens carries a random key that changes on every run, so other websites cannot read your data from it. Neither can other accounts on the same computer, unless they can see your programs' command lines: the key reaches the browser that way, and on a shared Linux machine other users can usually read it there.
 
 The artifact reads your folder in the browser tab and uploads nothing. If you join its leaderboard, it saves only the two totals above and when you last sent them, under your claude.ai account. A shared team report saves each person's email, tokens, tokens per product, estimated cost and net spend from the admin's spend report, including former members. As with any shared artifact, its owner can see who opened it.
 

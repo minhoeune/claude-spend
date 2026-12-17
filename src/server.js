@@ -5,10 +5,13 @@ const path = require('path');
 function createServer() {
   const app = express();
 
-  // Cache parsed data (reparse on demand via refresh endpoint)
+  // Cache the parse (reparse on demand via refresh endpoint). The promise is cached, so reloads during a slow
+  // first parse wait for it instead of starting more; a failed parse is forgotten so the next request retries.
   let cachedData = null;
-  async function getData() {
-    if (!cachedData) cachedData = await require('./parser').parseAllSessions();
+  function getData() {
+    if (!cachedData) {
+      cachedData = require('./parser').parseAllSessions().catch(err => { cachedData = null; throw err; });
+    }
     return cachedData;
   }
 
@@ -35,6 +38,7 @@ function createServer() {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '') || req.query.t !== token) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    res.set('Cache-Control', 'no-store'); // the data holds every prompt: keep it out of the browser's disk cache
     next();
   });
 

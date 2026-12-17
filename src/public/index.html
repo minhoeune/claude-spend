@@ -174,11 +174,11 @@
     border-radius: 10px;
     white-space: normal;
     width: max-content;
-    max-width: 280px;
+    max-width: min(280px, calc(100vw - 48px));
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.15s, transform 0.15s;
-    transform: translateX(-50%) translateY(4px);
+    transform: translateX(var(--tip-x, -50%)) translateY(4px);
     z-index: 100;
     box-shadow: 0 8px 24px rgba(0,0,0,0.15);
     text-transform: none;
@@ -197,7 +197,20 @@
   /* Keyboard focus only: a mouse click must not pin a tooltip open. */
   .has-tooltip:hover .tooltip, .has-tooltip:focus-visible .tooltip {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: translateX(var(--tip-x, -50%)) translateY(0);
+  }
+  /* Tooltips near a screen edge open away from it, arrow included, so they are not cut off and do not widen the page. */
+  .tip-start .tooltip { left: 0; --tip-x: 0; }
+  .tip-start .tooltip::after { left: 20px; }
+  .tip-end .tooltip { left: auto; right: 0; --tip-x: 0; }
+  .tip-end .tooltip::after { left: auto; right: 14px; transform: none; }
+  @media (max-width: 780px) {
+    .stat-card:nth-child(odd) .stat-label { --tip-x: 0; }
+    .stat-card:nth-child(odd) .tooltip { left: 0; }
+    .stat-card:nth-child(odd) .tooltip::after { left: 20px; }
+    .stat-card:nth-child(even) .stat-label { --tip-x: 0; }
+    .stat-card:nth-child(even) .tooltip { left: auto; right: 0; }
+    .stat-card:nth-child(even) .tooltip::after { left: auto; right: 14px; transform: none; }
   }
   /* For table headers, tooltip goes below */
   .has-tooltip-below .tooltip {
@@ -410,6 +423,10 @@
     letter-spacing: -0.5px;
   }
   .prompt-tokens .sub { font-size: 11px; color: var(--text-tertiary); font-weight: 500; margin-top: 2px; }
+  @media (max-width: 600px) {
+    .prompt-row { grid-template-columns: 36px minmax(0, 1fr); }
+    .prompt-tokens { grid-column: 2; text-align: left; white-space: normal; padding-top: 0; }
+  }
 
   .empty-note { text-align: center; padding: 20px; color: var(--text-tertiary); font-size: 13px; font-weight: 500; }
 
@@ -513,7 +530,7 @@
 
   .query-list { display: flex; flex-direction: column; gap: 8px; }
   .query-item {
-    display: grid; grid-template-columns: 36px 1fr auto;
+    display: grid; grid-template-columns: 36px minmax(0, 1fr) auto;
     gap: 14px; padding: 14px 16px; border-radius: var(--radius-sm);
     background: var(--bg); align-items: start;
     transition: background 0.1s;
@@ -530,6 +547,10 @@
   .query-tokens-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .query-tokens-col .total { font-family: var(--mono); font-size: 14px; font-weight: 700; }
   .query-tokens-col .detail { font-size: 12px; color: var(--text-tertiary); font-weight: 500; }
+  @media (max-width: 600px) {
+    .query-item { grid-template-columns: 36px minmax(0, 1fr); }
+    .query-tokens-col { grid-column: 2; align-items: flex-start; white-space: normal; }
+  }
 
   /* ---- FOOTER ---- */
   .footer {
@@ -624,7 +645,7 @@
   .team-legend { margin: 0; flex-wrap: wrap; gap: 6px 16px; }
   .team-table td { padding: 10px 16px; }
   .team-name { font-weight: 600; }
-  .team-email { font-size: 12px; color: var(--text-tertiary); }
+  .team-email { font-size: 12px; color: var(--text-tertiary); overflow-wrap: anywhere; }
   .team-tag { font-size: 11px; font-weight: 600; color: var(--text-secondary); background: #F1F5F9; border-radius: 6px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }
   .team-toggle { cursor: pointer; }
   .team-toggle:hover { border-color: var(--border-strong); }
@@ -646,7 +667,8 @@
   .team-about ul { margin-top: 8px; }
   .team-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 12px; font-size: 14px; color: var(--text-secondary); }
   .team-dates input { font: inherit; font-size: 16px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--white); color: var(--text); }
-  @media (max-width: 600px) { .team-mix-cell { display: none; } }
+  @media (max-width: 800px) { .team-mix-cell { display: none; } }
+  @media (max-width: 600px) { #leaderboardTab .sessions-card { overflow-x: auto; } }
 
   /* Folder picker (artifact only) */
   .picker-screen { position: relative; z-index: 1; padding-top: 32px; }
@@ -745,18 +767,18 @@
         <div class="how-tokens-example-title">Example: A 3-message conversation</div>
         <div class="how-tokens-step">
           <span class="step-label">Message 1</span>
-          <span class="step-desc">You send "Help me fix this bug." Claude reads your message fresh (<span style="color:var(--indigo)">input</span>) and saves the conversation to cache (<span style="color:var(--rose)">cache write</span>).</span>
-          <span class="step-tokens">~4K tokens</span>
+          <span class="step-desc">You send "Help me fix this bug." Claude Code sends its instructions, its tool list and your CLAUDE.md ahead of your message. Claude reads all of it fresh (<span style="color:var(--indigo)">input</span>) and saves the conversation to cache (<span style="color:var(--rose)">cache write</span>).</span>
+          <span class="step-tokens">~25K tokens</span>
         </div>
         <div class="how-tokens-step">
           <span class="step-label">Message 2</span>
           <span class="step-desc">You reply "Try the other file." Claude reuses message 1 from cache (<span style="color:var(--amber)">cache read</span> — 10x cheaper or more) and only processes your new message fresh (<span style="color:var(--indigo)">input</span>). Then saves the updated conversation (<span style="color:var(--rose)">cache write</span>).</span>
-          <span class="step-tokens">~8K tokens</span>
+          <span class="step-tokens">~27K tokens</span>
         </div>
         <div class="how-tokens-step">
           <span class="step-label">Message 3</span>
           <span class="step-desc">Claude reuses messages 1-2 from cache (<span style="color:var(--amber)">cache read</span>) and processes your new message fresh (<span style="color:var(--indigo)">input</span>). Claude's reply is <span style="color:var(--teal)">output</span>.</span>
-          <span class="step-tokens">~14K tokens</span>
+          <span class="step-tokens">~30K tokens</span>
         </div>
         <div class="how-tokens-total">Without caching, every message would be processed at full price. Cache reads save you 10x or more on repeated context.</div>
       </div>
@@ -768,7 +790,7 @@
         </div>
         <div class="how-tokens-type">
           <div class="how-tokens-dot" style="background:var(--rose)"></div>
-          <div><strong>Cache writes</strong> — Claude saves your conversation so it doesn't re-process everything next time. Costs 1.25x input for the 5-minute cache or 2x for the 1-hour cache, but only happens once.</div>
+          <div><strong>Cache writes</strong> — Claude saves your conversation so it doesn't re-process everything next time. Costs 1.25x input for the 5-minute cache or 2x for the 1-hour cache. Paid again for the whole conversation when you reply after the cache has expired.</div>
         </div>
         <div class="how-tokens-type">
           <div class="how-tokens-dot" style="background:var(--amber)"></div>
@@ -803,7 +825,7 @@
   <!-- Charts -->
   <div class="charts-grid animate delay-3">
     <div class="chart-card">
-      <h3 class="has-tooltip has-tooltip-below" style="display:inline-block" tabindex="0">Tokens per Day<div class="tooltip">How many tokens you used each day, broken down by type and cost.</div></h3>
+      <h3 class="has-tooltip has-tooltip-below tip-start" style="display:inline-block" tabindex="0">Tokens per Day<div class="tooltip">How many tokens you used each day, broken down by type. Days without use stay empty.</div></h3>
       <canvas id="dailyChart" role="img"></canvas>
       <div class="legend">
         <div class="legend-item"><div class="legend-dot" style="background:var(--indigo)"></div> Input</div>
@@ -826,7 +848,7 @@
       <div class="section-icon" style="background:linear-gradient(135deg,#E0E7FF,#C7D2FE)">
         <svg viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2.5" stroke-linecap="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
       </div>
-      <div class="section-title has-tooltip has-tooltip-below" style="display:inline-flex" tabindex="0">Most Expensive Prompts<div class="tooltip">Your top 20 individual messages ranked by estimated API cost, with every response that followed them. Short vague messages like "Yes" often rank highest because they trigger long chains of tool calls where Claude tries to figure out what you meant.</div></div>
+      <div class="section-title has-tooltip has-tooltip-below" style="display:inline-flex" tabindex="0">Most Expensive Prompts<div class="tooltip">Your 20 most expensive prompts by estimated API cost, each with every response that followed it, including tool calls and subagents.</div></div>
     </div>
     <div class="prompts-card" id="topPromptsList"></div>
   </div>
@@ -835,7 +857,7 @@
   <div id="drilldown" class="drilldown">
     <div class="drilldown-header">
       <div>
-        <div id="drilldownTitle" class="drilldown-title"></div>
+        <div id="drilldownTitle" class="drilldown-title" tabindex="-1"></div>
         <div id="drilldownMeta" class="drilldown-meta"></div>
       </div>
       <button class="drilldown-close" onclick="closeDrilldown()" aria-label="Close">&times;</button>
@@ -872,7 +894,8 @@
             <th data-sort="prompt">What you asked</th>
             <th data-sort="model" class="has-tooltip has-tooltip-below">Model<div class="tooltip">Which AI model was used. Fable, Mythos and Opus are the most capable and cost the most per token; Sonnet and Haiku are faster and cheaper.</div></th>
             <th data-sort="queries" style="text-align:right" class="has-tooltip has-tooltip-below">Messages<div class="tooltip">How many back-and-forth messages happened in this conversation, including automatic tool calls Claude made.</div></th>
-            <th data-sort="total" style="text-align:right" class="sorted has-tooltip has-tooltip-below" aria-sort="descending">Total tokens<div class="tooltip">The total number of tokens used in this conversation. Higher means more expensive. Long conversations cost more because Claude re-reads everything each turn.</div></th>
+            <th data-sort="total" style="text-align:right" class="sorted has-tooltip has-tooltip-below" aria-sort="descending">Total tokens<div class="tooltip">All tokens in this conversation. Long conversations use more because Claude re-reads everything each turn. Cost also depends on the model and the kind of token: cache reads cost far less than output.</div></th>
+            <th data-sort="cost" style="text-align:right" class="has-tooltip has-tooltip-below">Est. cost<div class="tooltip">This conversation's tokens at Anthropic's API prices, each model at its own rates. Not what your plan bills.</div></th>
             <th data-sort="input" style="text-align:right" class="has-tooltip has-tooltip-below">Read<div class="tooltip">Everything Claude read: your messages, the conversation history, files and system context, whether processed fresh, written to the cache or read from it. This grows with each message because the full history gets re-sent.</div></th>
             <th data-sort="output" style="text-align:right" class="has-tooltip has-tooltip-below">Written<div class="tooltip">Tokens Claude wrote back: responses, code, explanations. Usually a small fraction of the total.</div></th>
           </tr>
@@ -1206,15 +1229,13 @@ function renderStats() {
   const range = t.dateRange ? `${formatDate(t.dateRange.from)} - ${formatDate(t.dateRange.to)}` : '';
   document.getElementById('dateRange').textContent = range;
 
-  const avgTokensPerMsg = t.totalQueries > 0 ? Math.round(t.totalTokens / t.totalQueries) : 0;
-
   const cards = [
     { label: 'Total Usage', value: fmt(t.totalTokens), sub: `${fmt(t.totalInputTokens)} input · ${fmt(t.totalCacheCreationTokens || 0)} cache writes · ${fmt(t.totalCacheReadTokens || 0)} cache reads · ${fmt(t.totalOutputTokens)} output`,
       tip: 'All tokens across your conversations. Input = fresh context, cache writes = first-time caching, cache reads = reused from cache (10x cheaper or more), output = Claude\'s responses.' },
-    { label: 'Conversations', value: fmtFull(t.totalSessions), sub: `Each one used ~${fmt(t.avgTokensPerSession)} tokens on average`,
-      tip: 'Each time you start Claude Code and begin chatting, that counts as one conversation. A new conversation starts fresh with no prior context.' },
-    { label: 'Messages Sent', value: fmtFull(t.totalQueries), sub: `Each message used ~${fmt(avgTokensPerMsg)} tokens on average`,
-      tip: 'Every time you hit Enter and send something to Claude, that is one message. This includes follow-up tool calls Claude makes automatically behind the scenes.' },
+    { label: 'Est. API Cost', value: money(t.totalCost || 0), sub: 'At API prices, not your plan\'s bill',
+      tip: 'What these tokens would cost at Anthropic\'s API prices, each model at its own rates. A Pro, Max, Team or Enterprise plan bills differently.' },
+    { label: 'Conversations', value: fmtFull(t.totalSessions), sub: `${fmtFull(t.totalPrompts || 0)} prompts · ${fmtFull(t.totalQueries)} API calls`,
+      tip: 'Each time you start Claude Code and begin chatting, that counts as one conversation. Claude answers each prompt you type with one or more API calls: one for every tool step and every subagent response.' },
     { label: 'Cache Hit Rate', value: `${((t.cacheHitRate || 0) * 100).toFixed(0)}%`, sub: `${fmt(t.totalCacheReadTokens || 0)} tokens served from cache`,
       tip: 'The percentage of input tokens that were served from cache instead of being processed fresh. Higher is better -- cached tokens are 10x cheaper or more and help you stay under rate limits.' },
   ];
@@ -1256,7 +1277,7 @@ function renderDailyChart() {
   const canvas = document.getElementById('dailyChart');
   if (!canvas.offsetParent) return; // hidden with its tab: showTab draws it
   const ctx = canvas.getContext('2d');
-  const data = DATA.dailyUsage;
+  const data = calendarDays(DATA.dailyUsage);
 
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.parentElement.clientWidth - 48;
@@ -1349,18 +1370,44 @@ function renderDailyChart() {
     }
   });
 
-  // X labels
+  // X labels: about 7, and the last day's. A label that would overlap another is left out.
   ctx.fillStyle = '#64748B'; ctx.textAlign = 'center';
   ctx.font = '500 10px Inter, system-ui';
+  const labelAt = i => {
+    const text = formatDate(data[i].date), half = ctx.measureText(text).width / 2;
+    const x = Math.min(startX + i * slot + barW / 2, w - half); // centred under its bar, but kept inside the canvas
+    return { text, x, left: x - half, right: x + half };
+  };
+  const last = labelAt(data.length - 1);
   const step = Math.max(1, Math.floor(data.length / 7));
-  data.forEach((d, i) => {
-    if (i % step === 0 || i === data.length - 1) {
-      const label = formatDate(d.date);
-      // Centred under its bar, but kept inside the canvas
-      const x = Math.min(startX + i * slot + barW / 2, w - ctx.measureText(label).width / 2);
-      ctx.fillText(label, x, chartH + 24);
-    }
-  });
+  let right = -Infinity;
+  for (let i = 0; i < data.length - 1; i += step) {
+    const label = labelAt(i);
+    if (label.left < right + 8 || label.right > last.left - 8) continue;
+    ctx.fillText(label.text, label.x, chartH + 24);
+    right = label.right;
+  }
+  ctx.fillText(last.text, last.x, chartH + 24);
+}
+
+// The days to chart, one per calendar day with an empty one for each day without use, so the time axis is to
+// scale. The last-30-days view spans its whole window, up to today.
+function calendarDays(days) {
+  if (!days.length) return days;
+  const key = d => d.toLocaleDateString('en-CA');
+  const byDate = new Map(days.map(d => [d.date, d]));
+  let first = days[0].date, last = days[days.length - 1].date;
+  if (period !== 'all') {
+    const start = new Date();
+    start.setDate(start.getDate() - 29);
+    if (key(start) < first) first = key(start);
+    if (key(new Date()) > last) last = key(new Date());
+  }
+  const out = [];
+  for (const d = new Date(first + 'T12:00'); key(d) <= last; d.setDate(d.getDate() + 1)) { // noon: safe across DST changes
+    out.push(byDate.get(key(d)) || { date: key(d), inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0 });
+  }
+  return out;
 }
 
 function roundedRect(ctx, x, y, w, h, r) {
@@ -1402,8 +1449,11 @@ function renderModelChart() {
   }
   const total = data.reduce((s, d) => s + d.totalTokens, 0);
 
-  const modelColors = { opus: '#6366F1', sonnet: '#10B981', haiku: '#F97316', fable: '#DB2777', mythos: '#0284C7' };
-  const colorOf = m => Object.entries(modelColors).find(([k]) => m.includes(k))?.[1] || '#94A3B8';
+  // One hue per family, and a shade of it for each further model of that family, biggest first.
+  const modelColors = {
+    opus: ['#6366F1', '#A5B4FC', '#3730A3'], sonnet: ['#10B981', '#6EE7B7', '#047857'], haiku: ['#F97316', '#FDBA74', '#C2410C'],
+    fable: ['#DB2777', '#F9A8D4', '#9D174D'], mythos: ['#0284C7', '#7DD3FC', '#075985'], other: ['#94A3B8', '#CBD5E1', '#475569'],
+  };
 
   // Model IDs that show the same name (Bedrock and first-party IDs, dated or [1m] variants) share one slice.
   const byName = new Map();
@@ -1414,6 +1464,12 @@ function renderModelChart() {
   }
   let angle = -Math.PI / 2;
   const slices = [...byName.values()].sort((a, b) => b.totalTokens - a.totalTokens);
+  const shadesUsed = {};
+  for (const d of slices) {
+    const family = Object.keys(modelColors).find(k => d.model.includes(k)) || 'other';
+    const n = shadesUsed[family] = (shadesUsed[family] || 0) + 1;
+    d.color = modelColors[family][(n - 1) % modelColors[family].length];
+  }
 
   slices.forEach(d => {
     const sa = (d.totalTokens / total) * Math.PI * 2;
@@ -1421,7 +1477,7 @@ function renderModelChart() {
     ctx.arc(cx, cy, r, angle, angle + sa);
     ctx.arc(cx, cy, innerR, angle + sa, angle, true);
     ctx.closePath();
-    ctx.fillStyle = colorOf(d.model);
+    ctx.fillStyle = d.color;
     ctx.fill();
 
     // Gap between slices
@@ -1439,7 +1495,7 @@ function renderModelChart() {
   const pct = d => ((d.totalTokens / total) * 100).toFixed(1);
   canvas.setAttribute('aria-label', 'Tokens by model: ' + slices.map(d => d.name + ' ' + pct(d) + '%').join(', '));
   legend.innerHTML = slices.map(d => `<div class="legend-item">
-      <div class="legend-dot" style="background:${colorOf(d.model)}"></div>
+      <div class="legend-dot" style="background:${d.color}"></div>
       <span><strong>${escapeHtml(d.name)}</strong> &ndash; ${fmt(d.totalTokens)} (${pct(d)}%)</span>
     </div>`).join('');
 }
@@ -1462,7 +1518,7 @@ function renderTopPrompts() {
       <div class="prompt-rank">${i + 1}</div>
       <div>
         <div class="prompt-text">${escapeHtml(p.prompt)}</div>
-        <div class="prompt-meta">${formatDate(p.date)} &middot; ${escapeHtml(modelShort(p.model))} &middot; ${money(p.cost)}</div>
+        <div class="prompt-meta">${formatDate(p.date)} &middot; ${escapeHtml(modelShort(p.model))}</div>
         <div class="token-bar-wrap" style="width:${Math.max(10, (p.totalTokens / maxTokens) * 100)}%">
           <div class="token-bar-in" style="width:${freshPct}%"></div>
           <div class="token-bar-cache" style="width:${cachePct}%"></div>
@@ -1470,8 +1526,8 @@ function renderTopPrompts() {
         </div>
       </div>
       <div class="prompt-tokens">
-        <div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--indigo)">${fmt(p.totalTokens)}</div>
-        <div class="sub">${fmt(freshIn)} in / ${fmt(cached)} cached / ${fmt(p.outputTokens)} out</div>
+        <div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--indigo)">${money(p.cost)}</div>
+        <div class="sub">${fmt(p.totalTokens)} tokens: ${fmt(freshIn)} in / ${fmt(cached)} cached / ${fmt(p.outputTokens)} out</div>
       </div>
     </div>`;
   }).join('');
@@ -1485,6 +1541,7 @@ function renderSessions() {
     sessions = sessions.filter(s =>
       s.firstPrompt.toLowerCase().includes(q) ||
       s.model.toLowerCase().includes(q) ||
+      modelShort(s.model).toLowerCase().includes(q) ||
       projectShort(s.project).toLowerCase().includes(q)
     );
   }
@@ -1495,6 +1552,7 @@ function renderSessions() {
     model: (a, b) => a.model.localeCompare(b.model),
     queries: (a, b) => a.queryCount - b.queryCount,
     total: (a, b) => a.totalTokens - b.totalTokens,
+    cost: (a, b) => a.cost - b.cost,
     input: (a, b) => (a.totalTokens - a.outputTokens) - (b.totalTokens - b.outputTokens),
     output: (a, b) => a.outputTokens - b.outputTokens,
   };
@@ -1513,6 +1571,7 @@ function renderSessions() {
       <td><span class="model-badge ${modelClass(s.model)}"><span class="model-dot"></span>${escapeHtml(modelShort(s.model))}</span></td>
       <td class="token-num">${s.queryCount}</td>
       <td class="token-num" style="font-weight:700">${fmt(s.totalTokens)}</td>
+      <td class="token-num">${money(s.cost)}</td>
       <td class="token-num">${fmt(s.totalTokens - s.outputTokens)}</td>
       <td class="token-num">${fmt(s.outputTokens)}</td>
     </tr>
@@ -1539,6 +1598,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     e.target.click();
   }
+  if (e.key === 'Escape' && document.getElementById('drilldown').contains(e.target)) closeDrilldown();
 });
 
 document.getElementById('searchInput').addEventListener('input', e => {
@@ -1745,9 +1805,13 @@ function renderDrilldownInsight(grouped, session) {
 }
 
 // Drill-down
+let drilldownOpener = null; // the row that opened the panel, to give focus back to on close
+
 function openDrilldown(sessionId) {
   const session = DATA.sessions.find(s => s.sessionId === sessionId);
   if (!session) return;
+  const panel = document.getElementById('drilldown');
+  if (!panel.contains(document.activeElement)) drilldownOpener = document.activeElement;
 
   document.getElementById('drilldownTitle').textContent = session.firstPrompt.substring(0, 140);
   document.getElementById('drilldownMeta').textContent =
@@ -1756,7 +1820,6 @@ function openDrilldown(sessionId) {
   const grouped = promptTurns(session.queries);
 
   // Open the panel first, so the chart below is measured at its real width
-  const panel = document.getElementById('drilldown');
   panel.classList.add('open');
   // Reset chart canvas before rendering
   const turnCanvas = document.getElementById('turnCostChart');
@@ -1769,7 +1832,7 @@ function openDrilldown(sessionId) {
   renderDrilldownInsight(grouped, session);
 
   document.getElementById('queryList').innerHTML = grouped.map((q, i) => {
-    const cont = q.continuations > 0 ? ` + ${q.continuations} tool uses` : '';
+    const cont = q.continuations > 0 ? ` + ${q.continuations} more API call${q.continuations === 1 ? '' : 's'}` : '';
     const cached = q.cacheReadTokens || 0;
     return `<div class="query-item">
       <div class="query-num">${i + 1}</div>
@@ -1782,10 +1845,15 @@ function openDrilldown(sessionId) {
   }).join('');
 
   panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('drilldownTitle').focus({ preventScroll: true }); // keyboard and screen reader users start here
 }
 
 function closeDrilldown() {
-  document.getElementById('drilldown').classList.remove('open');
+  const panel = document.getElementById('drilldown');
+  const hadFocus = panel.contains(document.activeElement);
+  panel.classList.remove('open');
+  if (hadFocus && drilldownOpener?.isConnected) drilldownOpener.focus();
+  drilldownOpener = null;
 }
 
 // Share Stats Card
@@ -1845,7 +1913,8 @@ async function loadLeaderboard() {
   const timer = setTimeout(() => { if (!LB) join.innerHTML = '<p class="lb-error">The leaderboard cannot be reached yet.</p>'; }, 10000);
   lbDb.collection('entries').onSnapshot(async snap => {
     if (!snap.metadata.fromCache) clearTimeout(timer);
-    const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // The document id last: entries are other people's input, and a stored "id" field must not claim someone else's.
+    const docs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     const names = await lbUser.profiles(docs.map(d => d.id));
     const mine = docs.find(d => d.id === lbMyId);
     LB = {
@@ -1883,7 +1952,9 @@ async function joinLeaderboard() {
     await saveMyEntry();
     lbSynced = true;
   } catch (err) {
-    renderLeaderboard(err?.code === 'invalid_argument' ? NO_WRITE_ACCESS : 'You were not added: ' + (err?.message || err));
+    if (err?.code !== 'invalid_argument') return renderLeaderboard('You were not added: ' + (err?.message || err));
+    lbCanWrite = false; // no write access: keep the Join button away for the rest of the visit
+    renderLeaderboard();
   }
 }
 
@@ -1911,9 +1982,9 @@ function renderLeaderboard(errorMessage) {
   if (errorMessage) join.insertAdjacentHTML('beforeend', '<div class="lb-error">' + escapeHtml(errorMessage) + '</div>');
 
   const field = lbMetric + '30d';
-  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const day = 24 * 60 * 60 * 1000, now = Date.now();
   const rows = LB.entries
-    .filter(e => Date.parse(e.updatedAt) >= cutoff)
+    .filter(e => Date.parse(e.updatedAt) >= now - 30 * day && Date.parse(e.updatedAt) <= now + day) // a future date would never expire
     .sort((a, b) => b[field] - a[field]);
   document.getElementById('lbValueHead').textContent = lbMetric === 'tokens' ? 'Tokens' : 'Est. API cost';
   if (rows.length === 0) {
@@ -1981,8 +2052,11 @@ function setTeamPeriod(field, value) {
 async function shareTeamBoard() {
   const { from, to } = teamPreview.period;
   if (!from || !to || from > to) return renderTeam('Enter the first and last day this report covers before sharing it.');
+  const doc = { ...teamPreview, sharedAt: new Date().toISOString() };
+  const kb = Math.ceil(new Blob([JSON.stringify(doc)]).size / 1024);
+  if (kb > 256) return renderTeam(`This report is too large to share here: ${kb} KB, and the limit is 256 KB.`);
   try {
-    await lbDb.doc('team/board').set({ ...teamPreview, sharedAt: new Date().toISOString() });
+    await lbDb.doc('team/board').set(doc);
     teamPreview = null;
     renderTeam();
   } catch (err) {

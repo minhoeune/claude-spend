@@ -84,6 +84,7 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
   const queries = [];
   const byKey = new Map();
   let pendingUserMessage = null;
+  let callModel = null;
 
   for (const entry of entries) {
     // A prompt typed while Claude is working is saved as a queued_command attachment, not a user entry.
@@ -97,11 +98,12 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
       if (entry.isMeta || entry.isCompactSummary || (entry.origin && entry.origin.kind !== 'human')) continue;
       if (typeof content === 'string' && (
         content.startsWith('<local-command') ||
-        content.startsWith('<command-name')
+        content.startsWith('<command-name') ||
+        content.startsWith('<bash-stdout') || content.startsWith('<bash-stderr') // a "!" command's output, not the prompt
       )) continue;
 
       const textContent = typeof content === 'string'
-        ? content
+        ? typedText(content)
         : Array.isArray(content)
           ? content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
           : '';
@@ -111,8 +113,14 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
       };
     }
 
-    if (entry.type === 'assistant' && entry.message?.usage) {
-      const msg = entry.message;
+    // Calls Claude Code makes for itself, such as compaction, are logged only in calls.jsonl.record files:
+    // a 'sent' entry names the model, and the 'came' entry after it has the response's usage.
+    const call = entry.type === 'attachment' && entry.attachment?.type === 'model_call' ? entry.attachment : null;
+    if (call?.sent) callModel = call.sent.model;
+    const msg = entry.type === 'assistant' ? entry.message
+      : call?.came?.usage ? { id: call.came.requestId, model: callModel, usage: call.came.usage, content: [] } : null;
+
+    if (msg?.usage) {
       const model = msg.model || 'unknown';
       if (model === '<synthetic>') continue;
 
@@ -153,6 +161,15 @@ function extractSessionData(entries, ctx = {}, isSubagent = false) {
   return queries;
 }
 
+// A prompt as you typed it. Claude Code saves a "!" shell command as <bash-input>, and a slash command as
+// <command-message>, <command-name> and <command-args> tags.
+function typedText(content) {
+  const tag = name => new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>').exec(content)?.[1];
+  if (content.startsWith('<bash-input>')) return '!' + (tag('bash-input') ?? '');
+  if (content.startsWith('<command-message>')) return [tag('command-name'), tag('command-args')].filter(Boolean).join(' ') || content;
+  return content;
+}
+
 // Token counts and cost of one model call, for a query.
 function usageTotals(model, usage, ctx) {
   const inputTokens = usage.input_tokens || 0;
@@ -176,12 +193,14 @@ function usageTotals(model, usage, ctx) {
 
 // Where a transcript belongs, from its path below the projects folder split into segments.
 // Main transcripts are <project>/<session-id>.jsonl; subagent transcripts live at
-// <project>/<session-id>/subagents/**/agent-*.jsonl and belong to that session.
+// <project>/<session-id>/subagents/**/agent-*.jsonl and belong to that session, and so does
+// <project>/<session-id>/subagents/model-calls/calls.jsonl.record, where Claude Code logs its compaction calls.
 function sessionFile(parts) {
-  if (parts.length < 2 || !parts[parts.length - 1].endsWith('.jsonl')) return null;
-  return parts.length === 2
-    ? { project: parts[0], sessionId: parts[1].slice(0, -'.jsonl'.length), isSubagent: false }
-    : { project: parts[0], sessionId: parts[1], isSubagent: true };
+  const name = parts[parts.length - 1];
+  if (parts.length === 2 && name.endsWith('.jsonl')) {
+    return { project: parts[0], sessionId: name.slice(0, -'.jsonl'.length), isSubagent: false };
+  }
+  return parts.length > 2 && /\.jsonl(\.record)?$/.test(name) ? { project: parts[0], sessionId: parts[1], isSubagent: true } : null;
 }
 
 // files: [{ project, sessionId, isSubagent, path, read }], where read() resolves the file's parsed JSONL entries.
@@ -201,9 +220,8 @@ async function buildReport(files, history = []) {
   const ctx = { seen: new Set(), unpriced: {}, fastAtStandard: new Set() };
   const sessions = [];
   let unreadable = 0;
-  // sessionId -> the largest running total in Claude Code's own cost-state entries. A resumed run may carry
-  // the earlier total forward, so the largest is used rather than a sum, which could count it twice.
-  const tracked = new Map();
+  // Claude Code's own cost-state entries, each a run's running total so far.
+  const costStates = [];
   // Main transcripts first, so a message repeated in a subagent file stays with the main thread.
   const byProject = new Map();
   const sorted = [...files].sort((a, b) => (a.project < b.project ? -1 : a.project > b.project ? 1 : 0)
@@ -223,14 +241,12 @@ async function buildReport(files, history = []) {
         unreadable++;
         continue;
       }
-      for (const e of entries) {
-        if (e.type === 'cost-state' && e.totalCostUSD > (tracked.get(e.sessionId) || 0)) tracked.set(e.sessionId, e.totalCostUSD);
-      }
+      for (const e of entries) if (e.type === 'cost-state' && e.totalCostUSD > 0) costStates.push(e);
       const queries = extractSessionData(entries, ctx, isSubagent);
       if (queries.length === 0) continue;
 
       const s = bySession.get(sessionId) || { queries: [], firstTimestamp: null };
-      s.queries.push(...queries);
+      for (const q of queries) s.queries.push(q); // not push(...queries): a huge session overflows the call stack
       const ts = entries.find(e => e.timestamp)?.timestamp;
       if (ts && (!s.firstTimestamp || ts < s.firstTimestamp)) s.firstTimestamp = ts;
       bySession.set(sessionId, s);
@@ -262,11 +278,27 @@ async function buildReport(files, history = []) {
   }
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   // Claude Code makes some requests it never writes to transcripts, but its cost-state entries include them.
+  // A resumed conversation may carry its earlier total forward, and one moved to the background continues the
+  // same run (startTime) in a new session, so sessions linked by a shared run form one group that counts its
+  // largest total once: a sum would count the carried total twice.
+  const link = new Map(); // union-find over 'session:<id>' and 'run:<startTime>' keys
+  const top = k => (link.has(k) ? top(link.get(k)) : k);
+  for (const e of costStates) {
+    const a = top('session:' + e.sessionId), b = e.startTime == null ? a : top('run:' + e.startTime);
+    if (a !== b) link.set(b, a);
+  }
+  const tracked = new Map(); // group -> its largest total
+  for (const e of costStates) {
+    const g = top('session:' + e.sessionId);
+    if (e.totalCostUSD > (tracked.get(g) || 0)) tracked.set(g, e.totalCostUSD);
+  }
   let trackedCost = 0, shownCost = 0, trackedSessions = 0;
   for (const s of sessions) {
-    if (!tracked.has(s.sessionId)) continue;
+    const g = top('session:' + s.sessionId);
+    if (!tracked.has(g)) continue;
     trackedSessions++;
-    trackedCost += tracked.get(s.sessionId);
+    trackedCost += tracked.get(g);
+    tracked.set(g, 0); // count each group's total once
     for (const q of s.queries) shownCost += q.cost || 0;
   }
   const gap = trackedCost - shownCost;
@@ -290,7 +322,7 @@ async function buildReport(files, history = []) {
 
 // Each prompt you typed with every response that followed it until the next prompt (tool calls, subagents):
 // { prompt, date, model, inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, totalTokens, cost,
-// continuations }. date is the prompt's own day, model the one most of its responses used, and continuations the
+// continuations }. date is the prompt's own day, model the one most of its main-thread responses used, and continuations the
 // number of responses after the first. Responses before the first prompt (such as a transcript that continues
 // earlier work) form a first turn whose prompt is null, so the turns add up to the whole conversation.
 function promptTurns(queries) {
@@ -298,7 +330,7 @@ function promptTurns(queries) {
   let t = null;
   for (const q of queries) {
     if (q.userPrompt || !t) {
-      t = { prompt: q.userPrompt || null, date: localDate(q.userTimestamp || q.assistantTimestamp), models: {},
+      t = { prompt: q.userPrompt || null, date: localDate(q.userTimestamp || q.assistantTimestamp), models: {}, subagentModels: {},
         inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, cost: 0, continuations: 0 };
       turns.push(t);
     } else {
@@ -310,9 +342,12 @@ function promptTurns(queries) {
     t.cacheReadTokens += q.cacheReadTokens || 0;
     t.totalTokens += q.totalTokens;
     t.cost += q.cost || 0;
-    t.models[q.model] = (t.models[q.model] || 0) + 1;
+    const models = q.isSubagent ? t.subagentModels : t.models;
+    models[q.model] = (models[q.model] || 0) + 1;
   }
-  return turns.map(({ models, ...turn }) => ({ ...turn, model: mostCommon(models) }));
+  // A turn's model is the main thread's; subagents' only when the turn has no main-thread response
+  return turns.map(({ models, subagentModels, ...turn }) =>
+    ({ ...turn, model: mostCommon(Object.keys(models).length ? models : subagentModels) }));
 }
 
 // The key with the highest count.
@@ -328,7 +363,7 @@ function summarize(rawSessions, warnings = []) {
   const modelMap = {};
   const allPrompts = []; // for "most expensive prompts" across all sessions
 
-  for (const { sessionId, project: projectDir, timestamp: firstTimestamp, firstPrompt: knownPrompt, queries } of rawSessions) {
+  for (const { sessionId, project: projectDir, timestamp: firstTimestamp, firstPrompt: knownPrompt, queries, cut = false } of rawSessions) {
     let inputTokens = 0, outputTokens = 0, cacheCreationTokens = 0, cacheReadTokens = 0, cost = 0;
     for (const q of queries) {
       inputTokens += q.inputTokens;
@@ -340,9 +375,9 @@ function summarize(rawSessions, warnings = []) {
     const totalTokens = inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens;
     const date = localDate(firstTimestamp) || 'unknown';
 
-    // Primary model
+    // Primary model: the main thread's, since subagents (such as an Explore agent on a smaller model) may make more calls
     const modelCounts = {};
-    for (const q of queries) {
+    for (const q of queries.some(q => !q.isSubagent) ? queries.filter(q => !q.isSubagent) : queries) {
       modelCounts[q.model] = (modelCounts[q.model] || 0) + 1;
     }
     const primaryModel = mostCommon(modelCounts);
@@ -371,6 +406,7 @@ function summarize(rawSessions, warnings = []) {
       cacheReadTokens,
       totalTokens,
       cost,
+      cut,
     });
 
     // Daily: each query counts on the local day it ran, so sessions that cross midnight split correctly
@@ -435,6 +471,7 @@ function summarize(rawSessions, warnings = []) {
   const grandTotals = {
     totalSessions: sessions.length,
     totalQueries: sessions.reduce((sum, s) => sum + s.queryCount, 0),
+    totalPrompts: sessions.reduce((sum, s) => sum + s.queries.filter(q => q.userPrompt).length, 0),
     totalTokens: sessions.reduce((sum, s) => sum + s.totalTokens, 0),
     totalInputTokens: sessions.reduce((sum, s) => sum + s.inputTokens, 0),
     totalOutputTokens: sessions.reduce((sum, s) => sum + s.outputTokens, 0),
@@ -492,7 +529,9 @@ function generateInsights(sessions, allPrompts, totals) {
   // Measured per prompt you typed, with all its responses, and by cost: most re-read tokens are cheap cache reads.
   const mainQueries = s => s.queries.filter(q => !q.isSubagent);
   const mainTurns = s => promptTurns(mainQueries(s)).filter(t => t.prompt);
-  const longSessions = sessions.map(s => ({ s, turns: mainTurns(s) })).filter(x => x.turns.length >= 10);
+  // Insights about how conversations start leave out those that began before the last-30-days window (cut).
+  const whole = sessions.filter(s => !s.cut);
+  const longSessions = whole.map(s => ({ s, turns: mainTurns(s) })).filter(x => x.turns.length >= 10);
   if (longSessions.length > 0) {
     const growthData = longSessions.map(({ s, turns }) => {
       const first5 = turns.slice(0, 5).reduce((sum, t) => sum + t.cost, 0) / 5;
@@ -563,7 +602,7 @@ function generateInsights(sessions, allPrompts, totals) {
       insights.push({
         id: 'day-pattern',
         type: 'neutral',
-        title: `You use Claude the most on ${busiest.day}s`,
+        title: `Your biggest conversations start on ${busiest.day}s`,
         description: `Your ${busiest.day} conversations average ${fmt(Math.round(busiest.avg))} tokens each, compared to ${fmt(Math.round(quietest.avg))} on ${quietest.day}s. This could mean you tackle bigger tasks on ${busiest.day}s, or your conversations tend to run longer.`,
         action: null,
       });
@@ -606,8 +645,8 @@ function generateInsights(sessions, allPrompts, totals) {
       insights.push({
         id: 'tool-heavy',
         type: 'info',
-        title: `${toolHeavy.length} conversations had ${Math.round(avgRatio)}x more tool calls than messages`,
-        description: `In these conversations, Claude made ~${Math.round(avgRatio)} tool calls for every message you sent. Each tool call (reading files, running commands, searching code) is a full round trip that re-reads the entire conversation. These ${toolHeavy.length} conversations used ${fmt(totalToolTokens)} tokens total.`,
+        title: `${toolHeavy.length} conversations made ${Math.round(avgRatio)}x more API calls than your prompts`,
+        description: `In these conversations, each prompt you sent led to ~${Math.round(avgRatio)} more API calls: one for each step where Claude used tools (reading files, running commands, searching code) and one for each subagent response. Each step in the main conversation re-reads it in full. These ${toolHeavy.length} conversations used ${fmt(totalToolTokens)} tokens total.`,
         action: 'Point Claude to specific files and line numbers when you can. "Fix the bug in src/auth.js line 42" triggers fewer tool calls than "fix the login bug" where Claude has to search for the right file first.',
       });
     }
@@ -650,7 +689,7 @@ function generateInsights(sessions, allPrompts, totals) {
           id: 'conversation-efficiency',
           type: 'warning',
           title: `Each message costs ${ratio}x more in long conversations`,
-          description: `In your short conversations (under 15 messages), each message costs ~$${shortAvg.toFixed(3)}. In your long ones (80+ messages), each message costs ~$${longAvg.toFixed(3)}. That is ${ratio}x more per message, because Claude re-reads the entire history every turn.`,
+          description: `In your short conversations (15 messages or fewer), each message costs ~$${shortAvg.toFixed(3)}. In your long ones (over 80 messages), each message costs ~$${longAvg.toFixed(3)}. That is ${ratio}x more per message, because Claude re-reads the entire history every turn.`,
           action: 'This is the single biggest lever for reducing token usage. Start fresh conversations more often. A 5-conversation workflow costs far less than one 500-message marathon.',
         });
       }
@@ -661,14 +700,14 @@ function generateInsights(sessions, allPrompts, totals) {
   if (sessions.length >= 5) {
     // Context size is every prompt token, not just the uncached part (Claude Code caches almost all of it)
     const contextOf = q => q.inputTokens + q.cacheCreationTokens + q.cacheReadTokens;
-    const heavyStarts = sessions.map(s => mainQueries(s)[0]).filter(q => q && contextOf(q) > 50_000).map(contextOf);
+    const heavyStarts = whole.map(s => mainQueries(s)[0]).filter(q => q && contextOf(q) > 50_000).map(contextOf);
     if (heavyStarts.length >= 5) {
       const totalOverhead = heavyStarts.reduce((sum, t) => sum + t, 0);
       const avgStartTokens = Math.round(totalOverhead / heavyStarts.length);
       insights.push({
         id: 'heavy-context',
         type: 'info',
-        title: `${heavyStarts.length} conversations started with ${fmt(avgStartTokens)}+ tokens of context`,
+        title: `${heavyStarts.length} conversations started with over 50K tokens of context`,
         description: `Before you even type your first message, Claude reads your CLAUDE.md, project files, and system context. In ${heavyStarts.length} conversations, this starting context averaged ${fmt(avgStartTokens)} tokens. Across all of them, that is ${fmt(totalOverhead)} tokens just on setup -- and this context gets re-read with every message.`,
         action: 'Keep your CLAUDE.md files concise. Remove sections you rarely need. A smaller starting context compounds into savings across every message in the conversation.',
       });
@@ -691,7 +730,7 @@ function generateInsights(sessions, allPrompts, totals) {
 
   // 12. Smart /clear suggestion based on inflection points
   // A turn is a prompt you typed with all its responses.
-  const qualifyingSessions = sessions.map(mainTurns).filter(turns => turns.length >= 10);
+  const qualifyingSessions = whole.map(mainTurns).filter(turns => turns.length >= 10);
   if (qualifyingSessions.length >= 3) {
     const inflections = [];
     for (const turns of qualifyingSessions) {
@@ -776,7 +815,11 @@ function scoresFrom(data, now = Date.now()) {
 function lastDays(report, days, now = Date.now()) {
   const since = now - days * DAY_MS;
   const sessions = report.sessions
-    .map(s => ({ ...s, queries: s.queries.filter(q => Date.parse(q.assistantTimestamp) >= since) }))
+    .map(s => {
+      const queries = s.queries.filter(q => Date.parse(q.assistantTimestamp) >= since);
+      // cut: the conversation began before the window, so its first responses in it are not its start
+      return { ...s, queries, cut: queries.length < s.queries.length };
+    })
     .filter(s => s.queries.length > 0);
   return summarize(sessions, report.warnings);
 }

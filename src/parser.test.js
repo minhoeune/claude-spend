@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { priceUsage, extractSessionData } = require('./parser');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { priceUsage, extractSessionData, parseAllSessions } = require('./parser');
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
@@ -78,6 +81,20 @@ test('counts a prompt typed while Claude works, and skips compaction summaries a
   assert.deepStrictEqual(extractSessionData(entries).map(q => q.userPrompt), ['fix the failing test', 'also update the changelog', null, null, null]);
 });
 
+test('shows a "!" shell command and a slash command as typed, not their output or tags', () => {
+  let n = 0;
+  const reply = () => ({ type: 'assistant', requestId: 'r' + ++n, message: { id: 'm' + n, model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: [] } });
+  const user = content => ({ type: 'user', message: { role: 'user', content } });
+  const entries = [
+    user('<bash-input>npm test</bash-input>'),
+    user('<bash-stdout>1 failing</bash-stdout><bash-stderr></bash-stderr>'),
+    reply(),
+    user('<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the parser</command-args>'),
+    reply(),
+  ];
+  assert.deepStrictEqual(extractSessionData(entries).map(q => q.userPrompt), ['!npm test', '/review the parser']);
+});
+
 test('counts advisor calls, which the top-level usage leaves out, at the advisor model prices', () => {
   // Shaped like the advisor tool docs: the top-level usage covers only the executor's own iterations
   const usage = {
@@ -91,4 +108,24 @@ test('counts advisor calls, which the top-level usage leaves out, at the advisor
   const queries = extractSessionData([{ type: 'assistant', requestId: 'r1', message: { id: 'm1', model: 'claude-sonnet-5-5', usage, content: [] } }]);
   assert.deepStrictEqual(queries.map(q => [q.model, q.totalTokens]), [['claude-sonnet-5-5', 2703], ['claude-opus-5-5', 2435]]);
   near(queries[1].cost, (823 * 4 + 1612 * 20) / 1e6); // Opus 5.5: $4 in, $20 out
+});
+
+test('reads a line holding U+2028 or U+2029 as one line, with Windows line endings too', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-spend-test-'));
+  const project = path.join(dir, 'projects', '-Users-ada-app');
+  fs.mkdirSync(project, { recursive: true });
+  const lines = [
+    { type: 'user', message: { role: 'user', content: 'line one\u2028line two' } },
+    { type: 'assistant', requestId: 'r1', message: { id: 'm1', model: 'claude-opus-5-5', usage: { output_tokens: 1000 }, content: [{ type: 'text', text: 'a\u2029b' }] } },
+  ];
+  fs.writeFileSync(path.join(project, 's1.jsonl'), lines.map(l => JSON.stringify(l)).join('\r\n') + '\r\n'); // JSON leaves both raw
+  process.env.CLAUDE_CONFIG_DIR = dir;
+  try {
+    const report = await parseAllSessions();
+    assert.strictEqual(report.totals.totalQueries, 1);
+    assert.strictEqual(report.topPrompts[0].prompt, 'line one\u2028line two');
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -145,6 +145,40 @@ test('groups responses under the prompt they answer, dated by the prompt, with i
   ]);
 });
 
+test('names a conversation and its prompts by the main thread model, not a busier subagent', async () => {
+  const main = turnEntries([['find the bug', [read50k, read50k]]]);
+  const agent = turnEntries([['look around', [read50k, read50k, read50k]]], 'claude-haiku-4-5', 10).filter(e => e.type === 'assistant');
+  const report = await buildReport([file('s1', main), { ...file('s1', agent), isSubagent: true, path: 's1/subagents/agent-a.jsonl' }]);
+  assert.strictEqual(report.sessions[0].model, 'claude-opus-5-5');
+  assert.strictEqual(report.topPrompts[0].model, 'claude-opus-5-5');
+});
+
+test('counts compaction calls, which Claude Code logs only in calls.jsonl.record', async () => {
+  assert.deepStrictEqual(sessionFile(['-Users-me-app', 's1', 'subagents', 'model-calls', 'calls.jsonl.record']),
+    { project: '-Users-me-app', sessionId: 's1', isSubagent: true });
+  assert.strictEqual(sessionFile(['-Users-me-app', 's1.jsonl.record']), null);
+  const call = (s, attachment) => ({ type: 'attachment', timestamp: at(s), attachment: { type: 'model_call', source: 'compact', ...attachment } });
+  const record = [
+    call(5, { sent: { model: 'claude-opus-5-5' } }),
+    call(6, { came: { requestId: 'req-c1', usage: { cache_read_input_tokens: 900_000, output_tokens: 5_000 } } }), // $0.18 + $0.10
+  ];
+  const report = await buildReport([file('s1', turnEntries([['fix it', [write10k]]])),
+    { ...file('s1', record), isSubagent: true, path: 's1/subagents/model-calls/calls.jsonl.record' }]);
+  assert.strictEqual(report.totals.totalQueries, 2);
+  assert.ok(Math.abs(report.totals.totalCost - 0.33) < 1e-9, String(report.totals.totalCost));
+});
+
+test('in the last 30 days, a conversation begun earlier is not taken to start with the context it has by then', async () => {
+  const day = 24 * 60 * 60;
+  const files = [1, 2, 3, 4, 5].map(n => file('s' + n, [
+    ...turnEntries([['start ' + n, [{ cache_read_input_tokens: 20_000 }]]], 'claude-opus-5-5', -30 * day),
+    ...turnEntries([['go on ' + n, [{ cache_read_input_tokens: 300_000 }]]], 'claude-opus-5-5', 5 * day),
+  ]));
+  const report = await buildReport(files);
+  assert.strictEqual(insight(report, 'heavy-context'), undefined);
+  assert.strictEqual(insight(lastDays(report, 30, Date.parse(at(10 * day))), 'heavy-context'), undefined);
+});
+
 test('keeps responses before the first prompt in the turns, but not in top prompts', async () => {
   // A transcript that starts with responses, such as one that continues earlier work
   const report = await buildReport([file('s1', turnEntries([['earlier', [write10k, write10k]], ['fix it', [write10k]]]).slice(1))]);
@@ -227,4 +261,15 @@ test('warns about unreadable transcripts and about cost Claude Code tracked beyo
   assert.match(report.warnings[0].message, /recorded \$0\.50 more than the transcripts show, across 1 conversation\. /);
   assert.match(report.warnings[1].message, /^Could not read 1 transcript file\. /);
   assert.deepStrictEqual(lastDays(report, 30, Date.parse(at(0))).warnings, report.warnings);
+});
+
+test('a conversation continued in a new session counts its shared run once against the transcripts', async () => {
+  const first = turnEntries([['fix the bug', [{ input_tokens: 250_000 }]]]); // $1
+  const a = [...first, { type: 'cost-state', sessionId: 'a', startTime: 'run1', totalCostUSD: 1 }];
+  // The new session repeats the old lines and goes on with the same run, so its total includes the first $1
+  const b = [...first, ...turnEntries([['and the docs', [{ input_tokens: 125_000 }]]], 'claude-opus-5-5', 10),
+    { type: 'cost-state', sessionId: 'b', startTime: 'run1', totalCostUSD: 1.5 }];
+  const report = await buildReport([file('a', a), file('b', b)]);
+  assert.strictEqual(report.totals.totalCost, 1.5);
+  assert.deepStrictEqual(report.warnings, []);
 });
