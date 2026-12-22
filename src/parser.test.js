@@ -21,6 +21,8 @@ test('prices 5-minute and 1-hour cache writes at their own rates', () => {
 test('matches models by exact ID, with or without date suffix', () => {
   const usage = { input_tokens: 1e6 };
   near(priceUsage('claude-opus-5', usage).cost, 5); // not Opus 5.5
+  near(priceUsage('claude-opus-5-6[1m]', { ...usage, output_tokens: 1e6, cache_read_input_tokens: 1e6 }).cost, 4 + 20 + 0.20);
+  near(priceUsage('claude-sonnet-5-6', { ...usage, output_tokens: 1e6, cache_read_input_tokens: 1e6 }).cost, 2 + 10 + 0.10);
   near(priceUsage('claude-opus-4-1-20250805', usage).cost, 15);
   near(priceUsage('claude-opus-4-20250514', usage).cost, 15);
   near(priceUsage('claude-sonnet-4-5-20250929', usage).cost, 3);
@@ -33,6 +35,7 @@ test('matches models by exact ID, with or without date suffix', () => {
 test('applies long-prompt, fast mode, US inference, and web search pricing', () => {
   near(priceUsage('claude-haiku-5-5', { input_tokens: 100_001 }).cost, 100_001 * 0.50 / 1e6);
   near(priceUsage('claude-opus-5-5', { output_tokens: 1e6, cache_read_input_tokens: 1e6, speed: 'fast' }).cost, 40 + 0.40);
+  near(priceUsage('claude-opus-5-6', { output_tokens: 1e6, cache_read_input_tokens: 1e6, speed: 'fast' }).cost, 40 + 0.40);
   near(priceUsage('claude-opus-5-5', { input_tokens: 1e6, inference_geo: 'us' }).cost, 4.4);
   near(priceUsage('claude-opus-5-5', { server_tool_use: { web_search_requests: 3 } }).cost, 0.03);
 });

@@ -2,7 +2,7 @@
 // and the claude.ai artifact (src/public/index.html reads the folder the person picks in the browser).
 
 // Anthropic API prices in $/MTok as [input, output, cache read], from
-// https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-10).
+// https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-22).
 // These are API-equivalent estimates. Claude Code subscription pricing differs.
 // Cache writes cost 1.25x input for the 5-minute TTL and 2x input for the 1-hour TTL.
 // Keys match the end of the model ID once the date suffix is removed.
@@ -10,11 +10,11 @@ const MODEL_PRICES = {
   'fable-5-2': [8, 40, 0.20], 'mythos-5-2': [8, 40, 0.20],
   'fable-5-1': [10, 50, 0.25], 'mythos-5-1': [10, 50, 0.25],
   'fable-5': [10, 50, 1], 'mythos-5': [10, 50, 1],
-  'opus-5-5': [4, 20, 0.20],
+  'opus-5-6': [4, 20, 0.20], 'opus-5-5': [4, 20, 0.20],
   'opus-5': [5, 25, 0.50],
   'opus-4-8': [5, 25, 0.50], 'opus-4-7': [5, 25, 0.50], 'opus-4-6': [5, 25, 0.50], 'opus-4-5': [5, 25, 0.50],
   'opus-4-1': [15, 75, 1.50], 'opus-4': [15, 75, 1.50],
-  'sonnet-5-5': [2, 10, 0.10],
+  'sonnet-5-6': [2, 10, 0.10], 'sonnet-5-5': [2, 10, 0.10],
   'sonnet-5': [2, 10, 0.20],
   'sonnet-4-6': [3, 15, 0.30], 'sonnet-4-5': [3, 15, 0.30], 'sonnet-4': [3, 15, 0.30], '3-7-sonnet': [3, 15, 0.30],
   'haiku-5-5': [0.10, 0.50, 0.01],
@@ -24,7 +24,7 @@ const MODEL_PRICES = {
 // Haiku 5.5 charges more for the whole request when its prompt (input + cache reads + cache writes) is over 100K tokens.
 const LONG_PROMPT_PRICES = { 'haiku-5-5': { over: 100_000, prices: [0.50, 2.50, 0.05] } };
 // Fast mode [input, output]; cache multipliers apply on top.
-const FAST_PRICES = { 'fable-5-2': [16, 80], 'mythos-5-2': [16, 80], 'opus-5-5': [8, 40], 'opus-5': [10, 50] };
+const FAST_PRICES = { 'fable-5-2': [16, 80], 'mythos-5-2': [16, 80], 'opus-5-6': [8, 40], 'opus-5-5': [8, 40], 'opus-5': [10, 50] };
 const WEB_SEARCH_PRICE = 10 / 1000; // $ per search
 const US_INFERENCE_MULTIPLIER = 1.1; // usage.inference_geo === 'us'
 
